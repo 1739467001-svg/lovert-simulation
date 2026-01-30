@@ -1,0 +1,33 @@
+
+const fs = require('fs');
+const FormData = require('form-data');
+
+async function testApi() {
+    const baseUrl = 'https://api.newcoin.tech';
+    const apiKey = 'sk-iovO46N9LxlEHYHnUrCu2QcVLztWUuFiBIif19VLHSuj6UWR';
+    
+    // Create a dummy image buffer
+    const buffer = Buffer.alloc(100, 0); 
+
+    const form = new FormData();
+    form.append('model', 'gemini-3-pro-image-preview');
+    form.append('image', buffer, { filename: 'test.png', contentType: 'image/png' });
+    form.append('prompt', 'remove background');
+
+    console.log('Testing /v1/images/edits with Multipart...');
+    try {
+        const res = await fetch(`${baseUrl}/v1/images/edits`, {
+            method: 'POST',
+            headers: {
+                ...form.getHeaders(),
+                'Authorization': `Bearer ${apiKey}`
+            },
+            body: form
+        });
+        const data = await res.json();
+        console.log(`Result ${res.status}:`, JSON.stringify(data));
+    } catch (e) {
+        console.log(`Failed: ${e.message}`);
+    }
+}
+testApi();

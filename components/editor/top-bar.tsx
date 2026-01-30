@@ -1,0 +1,263 @@
+"use client"
+
+import { useRef, useState, useEffect } from "react"
+import { Button } from "@/components/ui/button"
+import {
+    ArrowLeft,
+    Share2,
+    Settings,
+    MonitorPlay,
+    ChevronDown,
+    MousePointer2,
+    Home,
+    FolderOpen,
+    Plus,
+    Trash2,
+    Image as ImageIcon,
+    Undo2,
+    Redo2,
+    Copy,
+    LayoutGrid,
+    ZoomIn,
+    ZoomOut
+} from "lucide-react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useCanvasStore } from "@/lib/store/canvas-store"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+    DropdownMenuShortcut,
+} from "@/components/ui/dropdown-menu"
+
+export function TopBar() {
+    const router = useRouter()
+    const { zoom, setZoom, duplicateLayer, selectedIds, addLayer, projectId } = useCanvasStore()
+    const fileInputRef = useRef<HTMLInputElement>(null)
+    const [projectName, setProjectName] = useState("Untitled")
+    const [isEditing, setIsEditing] = useState(false)
+    const inputRef = useRef<HTMLInputElement>(null)
+
+    // Placeholder handlers for now
+    const handleUndo = () => console.log("Undo")
+    const handleRedo = () => console.log("Redo")
+    const handleDeleteProject = () => console.log("Delete Project")
+
+    // Updated image upload handler
+    const handleImportImage = () => {
+        fileInputRef.current?.click()
+    }
+
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        if (!file) return
+
+        // Simple file upload logic (similar to sidebar)
+        const url = URL.createObjectURL(file)
+        addLayer({
+            type: 'image',
+            x: 100,
+            y: 100,
+            width: 300,
+            height: 300,
+            src: url,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1
+        })
+        e.target.value = '' // Reset
+    }
+
+    // Fetch project title on load
+    useEffect(() => {
+        if (projectId) {
+            fetch(`/api/projects/${projectId}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.title) {
+                        setProjectName(data.title)
+                    }
+                })
+                .catch(err => console.error("Failed to fetch project title:", err))
+        }
+    }, [projectId])
+
+    const saveProjectName = async () => {
+        if (!projectId) return
+        try {
+            await fetch(`/api/projects/${projectId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: projectName })
+            })
+        } catch (error) {
+            console.error("Failed to save project name:", error)
+        }
+    }
+
+    const handleRename = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Enter') {
+            await saveProjectName()
+            setIsEditing(false)
+        }
+    }
+
+    const handleBlur = async () => {
+        await saveProjectName()
+        setIsEditing(false)
+    }
+
+    // Auto-focus input when editing starts
+    useEffect(() => {
+        if (isEditing) {
+            inputRef.current?.focus()
+        }
+    }, [isEditing])
+
+    const handleShowAllImages = () => console.log("Show All Images")
+
+    return (
+        <header className="h-full flex items-center justify-between px-4 pointer-events-auto">
+            {/* Hidden Input for Import */}
+            <input
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
+                accept="image/*"
+                onChange={handleFileChange}
+            />
+
+            {/* Left */}
+            <div className="flex items-center gap-4">
+                <Button variant="ghost" size="icon" className="text-gray-600 hover:bg-gray-100">
+                    <div className="flex flex-col gap-1 w-4">
+                        <div className="h-0.5 w-full bg-current rounded-full" />
+                        <div className="h-0.5 w-full bg-current rounded-full" />
+                        <div className="h-0.5 w-full bg-current rounded-full" />
+                    </div>
+                </Button>
+
+                {isEditing ? (
+                    <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-blue-500 bg-white shadow-sm">
+                        <input
+                            ref={inputRef}
+                            value={projectName}
+                            onChange={(e) => setProjectName(e.target.value)}
+                            onKeyDown={handleRename}
+                            onBlur={handleBlur}
+                            className="text-sm font-semibold text-gray-900 bg-transparent outline-none min-w-[60px] max-w-[200px]"
+                        />
+                        <ChevronDown className="w-3 h-3 text-gray-400 opacity-50" />
+                    </div>
+                ) : (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <div
+                                className="flex items-center gap-2 hover:bg-gray-100/50 px-2 py-1.5 rounded-lg cursor-pointer transition-colors group select-none"
+                                onDoubleClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    setIsEditing(true)
+                                }}
+                            >
+                                <span className="text-sm font-semibold text-gray-900 group-hover:text-black">{projectName}</span>
+                                <ChevronDown className="w-3 h-3 text-gray-400 group-hover:text-gray-600" />
+                            </div>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="w-60 ml-2" align="start" sideOffset={8}>
+                            <DropdownMenuItem onClick={() => router.push('/home')}>
+                                <span className="flex items-center gap-2">
+                                    <Home className="w-4 h-4" />
+                                    <span className="text-xs">主页</span>
+                                </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => router.push('/projects')}>
+                                <span className="flex items-center gap-2">
+                                    <FolderOpen className="w-4 h-4" />
+                                    <span className="text-xs">项目库</span>
+                                </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem>
+                                <span className="flex items-center gap-2">
+                                    <Plus className="w-4 h-4" />
+                                    <span className="text-xs">新建项目</span>
+                                </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={handleDeleteProject} className="text-red-600 focus:text-red-600 focus:bg-red-50">
+                                <span className="flex items-center gap-2">
+                                    <Trash2 className="w-4 h-4" />
+                                    <span className="text-xs">删除当前项目</span>
+                                </span>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem onClick={handleImportImage}>
+                                <span className="flex items-center gap-2">
+                                    <ImageIcon className="w-4 h-4" />
+                                    <span className="text-xs">导入图片</span>
+                                </span>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem onClick={handleUndo}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <Undo2 className="w-4 h-4" />
+                                    <span className="text-xs">撤销</span>
+                                </span>
+                                <DropdownMenuShortcut>⌘ Z</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={handleRedo}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <Redo2 className="w-4 h-4" />
+                                    <span className="text-xs">重做</span>
+                                </span>
+                                <DropdownMenuShortcut>⌘ ⇧ Z</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => selectedIds.length > 0 && duplicateLayer(selectedIds[0])}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <Copy className="w-4 h-4" />
+                                    <span className="text-xs">复制对象</span>
+                                </span>
+                                <DropdownMenuShortcut>⌘ D</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            <DropdownMenuItem onClick={handleShowAllImages}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <LayoutGrid className="w-4 h-4" />
+                                    <span className="text-xs">显示所有图片</span>
+                                </span>
+                                <DropdownMenuShortcut>⇧ 1</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setZoom(Math.min(zoom + 0.1, 5))}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <ZoomIn className="w-4 h-4" />
+                                    <span className="text-xs">放大</span>
+                                </span>
+                                <DropdownMenuShortcut>⌘ +</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setZoom(Math.max(zoom - 0.1, 0.1))}>
+                                <span className="flex items-center gap-2 flex-1">
+                                    <ZoomOut className="w-4 h-4" />
+                                    <span className="text-xs">缩小</span>
+                                </span>
+                                <DropdownMenuShortcut>⌘ -</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
+            </div>
+
+            {/* Right - Removed as per design requirement (Zoom/AI are separate) */}
+        </header>
+    )
+}
+

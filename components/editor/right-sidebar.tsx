@@ -1,0 +1,706 @@
+"use client"
+
+import { useState, useRef, useEffect, useCallback } from "react"
+import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, ChevronsLeft, Send, Sparkles, FileText, X, Image as ImageIcon, ArrowRightToLine, Loader2 } from 'lucide-react';
+import { Button } from "@/components/ui/button"
+import { useCanvasStore } from "@/lib/store/canvas-store"
+import { useAgentStore } from "@/lib/store/agent-store"
+import { MessageBubble, StreamStep } from "@/components/agent/message-bubble"
+import { AgentDropdown } from "@/components/agent/agent-dropdown"
+import { ModeToggles } from "@/components/agent/mode-toggles"
+import { SuggestedCards } from "@/components/agent/suggested-cards"
+import { HistoryPanel } from "@/components/agent/history-panel"
+import { FilesPanel } from "@/components/agent/files-panel"
+import { Tooltip } from "@/components/ui/tooltip"
+import { useSearchParams } from "next/navigation"
+
+interface RightSidebarProps {
+    projectId: string
+}
+
+interface UploadedImage {
+    id: string
+    file: File
+    preview: string
+    base64?: string
+}
+
+interface ChatMessage {
+    role: 'user' | 'agent'
+    content?: string
+    type?: 'text' | 'reasoning' | 'gallery' | 'image' | 'stream'
+    isThinking?: boolean
+    images?: string[]
+    timestamp?: string
+    streamSteps?: StreamStep[]
+}
+
+export function RightSidebar({ projectId }: RightSidebarProps) {
+    const [prompt, setPrompt] = useState("")
+    const [isProcessing, setIsProcessing] = useState(false)
+    const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
+    const [isLoadingWelcome, setIsLoadingWelcome] = useState(true)
+    const [currentStreamIndex, setCurrentStreamIndex] = useState<number | null>(null)
+    const [uploadedImages, setUploadedImages] = useState<UploadedImage[]>([])
+    const [isDragging, setIsDragging] = useState(false)
+
+    const { addLayer } = useCanvasStore()
+    const { selectedAgent, toggleHistory, toggleFiles, expandSidebar, setSidebarExpanded } = useAgentStore()
+    const hasInitialized = useRef(false)
+    const scrollRef = useRef<HTMLDivElement>(null)
+    const textareaRef = useRef<HTMLTextAreaElement>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
+    const searchParams = useSearchParams()
+    const hasFilledPrompt = useRef(false)
+
+    // Auto-fill prompt from URL parameter
+    useEffect(() => {
+        if (hasFilledPrompt.current) return
+
+        const urlPrompt = searchParams.get('prompt')
+        if (urlPrompt) {
+            setPrompt(decodeURIComponent(urlPrompt))
+            hasFilledPrompt.current = true
+            // Auto-expand sidebar to show the prompt
+            setSidebarExpanded(true)
+            // Focus the textarea
+            setTimeout(() => {
+                textareaRef.current?.focus()
+            }, 300)
+
+            // Remove prompt from URL to prevent re-filling on refresh
+            if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href)
+                url.searchParams.delete('prompt')
+                window.history.replaceState({}, '', url.toString())
+            }
+        }
+    }, [searchParams, setSidebarExpanded])
+
+
+
+    // Auto-scroll to bottom
+    useEffect(() => {
+        if (scrollRef.current) {
+            scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        }
+    }, [chatHistory])
+
+    // Load chat history from DB
+    useEffect(() => {
+        if (!projectId) return
+
+        const loadHistory = async () => {
+            try {
+                const response = await fetch(`/api/chat/history?projectId=${projectId}`)
+                if (response.ok) {
+                    const messages = await response.json()
+                    if (messages.length > 0) {
+                        setChatHistory(messages.map((m: any) => ({
+                            role: m.role,
+                            content: m.content,
+                            type: m.type,
+                            images: m.metadata ? JSON.parse(m.metadata).images : undefined,
+                            timestamp: m.createdAt
+                        })))
+                    } else {
+                        // Load initial welcome
+                        setChatHistory([{
+                            role: 'agent',
+                            content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！',
+                            type: 'text'
+                        }])
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to load history:', error)
+            } finally {
+                setIsLoadingWelcome(false)
+            }
+        }
+        loadHistory()
+    }, [projectId])
+
+    // Convert file to base64
+    const fileToBase64 = async (file: File): Promise<string> => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result as string)
+            reader.onerror = reject
+            reader.readAsDataURL(file)
+        })
+    }
+
+    // Handle file selection
+    const handleFileSelect = async (files: FileList | null) => {
+        if (!files) return
+
+        const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'))
+        if (imageFiles.length === 0) return
+
+        // Limit to 5 images
+        const remainingSlots = 5 - uploadedImages.length
+        const filesToAdd = imageFiles.slice(0, remainingSlots)
+
+        for (const file of filesToAdd) {
+            const id = `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+            const preview = URL.createObjectURL(file)
+            const base64 = await fileToBase64(file)
+
+            setUploadedImages(prev => [...prev, { id, file, preview, base64 }])
+        }
+    }
+
+    // Handle paste event
+    const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
+        const items = e.clipboardData?.items
+        if (!items) return
+
+        for (const item of Array.from(items)) {
+            if (item.type.startsWith('image/')) {
+                e.preventDefault()
+                const file = item.getAsFile()
+                if (file) {
+                    const id = `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+                    const preview = URL.createObjectURL(file)
+                    const base64 = await fileToBase64(file)
+                    setUploadedImages(prev => [...prev.slice(0, 4), { id, file, preview, base64 }])
+                }
+            }
+        }
+    }, [])
+
+    // Handle drag events
+    const handleDragOver = useCallback((e: React.DragEvent) => {
+        e.preventDefault()
+        setIsDragging(true)
+    }, [])
+
+    const handleDragLeave = useCallback((e: React.DragEvent) => {
+        e.preventDefault()
+        setIsDragging(false)
+    }, [])
+
+    const handleDrop = useCallback(async (e: React.DragEvent) => {
+        e.preventDefault()
+        setIsDragging(false)
+        await handleFileSelect(e.dataTransfer.files)
+    }, [])
+
+    // Remove uploaded image
+    const removeImage = (id: string) => {
+        setUploadedImages(prev => {
+            const img = prev.find(i => i.id === id)
+            if (img) URL.revokeObjectURL(img.preview)
+            return prev.filter(i => i.id !== id)
+        })
+    }
+
+    // Streaming chat handler
+    const handleSend = async (inputOverride?: string, imagesOverride?: UploadedImage[]) => {
+        const text = inputOverride || prompt
+        const currentImages = imagesOverride || uploadedImages
+        if ((!text.trim() && currentImages.length === 0) || isProcessing) return
+
+        // Create user message with images
+        const userImages = currentImages.map(img => img.preview)
+        const userMsg: ChatMessage = {
+            role: 'user',
+            content: text || (uploadedImages.length > 0 ? '请分析这些图片' : ''),
+            type: uploadedImages.length > 0 ? 'image' : 'text',
+            images: userImages.length > 0 ? userImages : undefined
+        }
+
+        setChatHistory(prev => [...prev, userMsg])
+
+        // Get base64 images for API
+        const imageBase64s = currentImages.map(img => img.base64).filter(Boolean)
+
+        setPrompt("")
+        setUploadedImages([])
+        setIsProcessing(true)
+
+        // Add a streaming message placeholder
+        const streamMsgIndex = chatHistory.length + 1
+        const streamMsg: ChatMessage = {
+            role: 'agent',
+            type: 'stream',
+            streamSteps: []
+        }
+
+        setChatHistory(prev => [...prev, streamMsg])
+        setCurrentStreamIndex(streamMsgIndex)
+
+        try {
+            const response = await fetch('/api/chat/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    message: text,
+                    projectId,
+                    modelId: useAgentStore.getState().selectedModel,
+                    thinkingMode: useAgentStore.getState().thinkingMode,
+                    images: imageBase64s // Send base64 images
+                })
+            })
+
+            if (!response.ok) throw new Error('Stream failed')
+            if (!response.body) throw new Error('No response body')
+
+            const reader = response.body.getReader()
+            const decoder = new TextDecoder()
+            let buffer = ''
+
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+
+                buffer += decoder.decode(value, { stream: true })
+                const lines = buffer.split('\n\n')
+                buffer = lines.pop() || ''
+
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        try {
+                            const data = JSON.parse(line.slice(6))
+
+                            if (data.type === 'step') {
+                                // Add step to stream message
+                                setChatHistory(prev => {
+                                    const updated = [...prev]
+                                    const streamIdx = updated.length - 1
+                                    if (updated[streamIdx]?.type === 'stream') {
+                                        updated[streamIdx] = {
+                                            ...updated[streamIdx],
+                                            streamSteps: [
+                                                ...(updated[streamIdx].streamSteps || []),
+                                                data as StreamStep
+                                            ]
+                                        }
+                                    }
+                                    return updated
+                                })
+
+                                // Add image to canvas if complete step has imageUrl
+                                if (data.step === 'complete' && data.imageUrl) {
+                                    // Get current canvas state for viewport-centered positioning
+                                    const { zoom, stagePos, layers } = useCanvasStore.getState()
+
+                                    // Load image to get actual dimensions
+                                    const getImageDimensions = (url: string): Promise<{ width: number; height: number }> => {
+                                        return new Promise((resolve) => {
+                                            const img = new globalThis.Image()
+                                            img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
+                                            img.onerror = () => resolve({ width: 512, height: 512 }) // Fallback
+                                            img.src = url
+                                        })
+                                    }
+
+                                    // Get actual image dimensions
+                                    const { width: imageWidth, height: imageHeight } = await getImageDimensions(data.imageUrl)
+
+                                    // Calculate the center of the visible viewport in canvas coordinates
+                                    const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
+                                    const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
+
+                                    // Center the image on the viewport center
+                                    const x = viewportCenterX - imageWidth / 2
+                                    const y = viewportCenterY - imageHeight / 2
+
+                                    addLayer({
+                                        type: 'image',
+                                        x,
+                                        y,
+                                        width: imageWidth,
+                                        height: imageHeight,
+                                        src: data.imageUrl
+                                    })
+                                }
+                            } else if (data.type === 'error') {
+                                // Add error step
+                                setChatHistory(prev => {
+                                    const updated = [...prev]
+                                    const streamIdx = updated.length - 1
+                                    if (updated[streamIdx]?.type === 'stream') {
+                                        updated[streamIdx] = {
+                                            ...updated[streamIdx],
+                                            streamSteps: [
+                                                ...(updated[streamIdx].streamSteps || []),
+                                                { step: 'error', content: data.message }
+                                            ]
+                                        }
+                                    }
+                                    return updated
+                                })
+                            } else if (data.type === 'done') {
+                                // Stream complete
+                                break
+                            }
+                        } catch (e) {
+                            console.error('Failed to parse SSE data:', e)
+                        }
+                    }
+                }
+            }
+
+            setIsProcessing(false)
+            setCurrentStreamIndex(null)
+
+        } catch (error) {
+            console.error("Agent Error:", error)
+            setIsProcessing(false)
+            setCurrentStreamIndex(null)
+
+            // Update stream message with error
+            setChatHistory(prev => {
+                const updated = [...prev]
+                const streamIdx = updated.length - 1
+                if (updated[streamIdx]?.type === 'stream') {
+                    updated[streamIdx] = {
+                        ...updated[streamIdx],
+                        streamSteps: [
+                            ...(updated[streamIdx].streamSteps || []),
+                            { step: 'error', content: '处理过程中出现错误，请重试。' }
+                        ]
+                    }
+                }
+                return updated
+            })
+        }
+    }
+
+    const handleCardClick = (cardPrompt: string) => {
+        setPrompt(cardPrompt)
+    }
+
+    const hasContent = prompt.trim() || uploadedImages.length > 0
+
+    // Consume Pending Attachments (Mockup Flow)
+    // Placed after handleSend to ensure visibility (if needed) but mainly to keep logic organized
+    const { pendingAttachments, clearPendingAttachments } = useAgentStore()
+    useEffect(() => {
+        if (pendingAttachments.length > 0) {
+            const processAttachments = async () => {
+                const newImages: UploadedImage[] = []
+                let shouldAutoExecute = false
+                let autoPrompt = ""
+
+                for (const att of pendingAttachments) {
+                    const url = att.url
+                    if (att.autoExecute) {
+                        shouldAutoExecute = true
+                        if (att.prompt) autoPrompt = att.prompt
+                    }
+
+                    const id = `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+
+                    // Convert URL to Base64
+                    let base64 = ""
+                    try {
+                        const res = await fetch(att.url.startsWith('http') ? `/api/image-proxy?url=${encodeURIComponent(att.url)}` : att.url)
+                        const blob = await res.blob()
+                        base64 = await new Promise(r => {
+                            const reader = new FileReader()
+                            reader.onload = () => r(reader.result as string)
+                            reader.readAsDataURL(blob)
+                        }) as string
+                    } catch (e) { console.error(e) }
+
+                    newImages.push({
+                        id,
+                        file: new File([], "attachment.png"),
+                        preview: att.url,
+                        base64
+                    })
+                }
+
+                // Clear store immediately
+                clearPendingAttachments()
+                setSidebarExpanded(true)
+
+                // Decision: Auto Execute or Just Add
+                if (shouldAutoExecute && newImages.length > 0) {
+                    handleSend(autoPrompt || "请融合这张图片", newImages)
+                } else {
+                    // Update state for manual sending
+                    setUploadedImages(prev => [...prev, ...newImages])
+                }
+            }
+            processAttachments()
+        }
+    }, [pendingAttachments, clearPendingAttachments, setSidebarExpanded, handleSend])
+
+    return (
+        <>
+            {/* Floating Toggle Button (visible when collapsed) */}
+            {!expandSidebar && (
+                <div className="fixed top-4 right-4 z-50 animate-in fade-in zoom-in duration-200">
+                    <Tooltip content="打开 AI 助手" side="left">
+                        <Button
+                            onClick={() => setSidebarExpanded(true)}
+                            className="bg-white hover:bg-white text-gray-900 shadow-[0_6px_20px_rgba(0,0,0,0.08)] rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+                        >
+                            <svg
+                                className="w-6 h-6"
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                xmlns="http://www.w3.org/2000/svg"
+                            >
+                                <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
+                            </svg>
+                        </Button>
+                    </Tooltip>
+                </div>
+            )}
+
+            {/* Main Sidebar Panel */}
+            <aside
+                className={`fixed top-4 right-4 bottom-4 z-[60] bg-white border border-gray-100 rounded-2xl flex flex-col shadow-[0_8px_30px_rgba(0,0,0,0.12)] transition-all duration-300 ease-in-out ${expandSidebar ? 'translate-x-0 w-[400px]' : 'translate-x-[calc(100%+2rem)] w-[400px] opacity-0 pointer-events-none'
+                    }`}
+            >
+                {/* Header */}
+                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-end bg-white relative">
+                    <div className="flex items-center gap-3">
+                        <Tooltip content="新建对话" side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                onClick={() => setChatHistory([{ role: 'agent', content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！', type: 'text' }])}
+                            >
+                                <Plus className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip content="历史对话" side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                onClick={toggleHistory}
+                            >
+                                <Clock className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip content="分享" side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                            >
+                                <Share2 className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip content="文件列表" side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                onClick={toggleFiles}
+                            >
+                                <FileText className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip content="收起" side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                onClick={() => setSidebarExpanded(false)}
+                            >
+                                <ArrowRightToLine className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                    </div>
+
+                    {/* Overlay Panels */}
+                    <HistoryPanel />
+                    <FilesPanel />
+                </div>
+
+                {expandSidebar && (
+                    <>
+                        {/* Chat Area */}
+                        <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-gray-50/50" ref={scrollRef}>
+                            {/* Welcome Message */}
+                            {chatHistory.length === 1 && chatHistory[0].role === 'agent' && chatHistory[0].type !== 'stream' && (
+                                <div className="space-y-4">
+                                    <div className="flex items-start gap-3">
+                                        <div className="w-10 h-10 rounded-full bg-black flex items-center justify-center shrink-0">
+                                            <svg className="w-5 h-5 text-[#CCFF00]" viewBox="0 0 24 24" fill="currentColor">
+                                                <path d="M12 2L2 7L12 12L22 7L12 2Z" />
+                                                <path d="M2 17L12 22L22 17" />
+                                                <path d="M2 12L12 17L22 12" />
+                                            </svg>
+                                        </div>
+                                        <div className="flex-1">
+                                            <h3 className="text-lg font-semibold text-gray-900 mb-1">
+                                                Hi，我是你的AI设计师
+                                            </h3>
+                                            <p className="text-sm text-gray-600">
+                                                让我们开始今天的创作吧！
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Suggested Cards */}
+                                    <SuggestedCards onCardClick={handleCardClick} />
+                                </div>
+                            )}
+
+                            {/* Chat Messages */}
+                            {chatHistory.length > 1 && chatHistory.map((msg, i) => (
+                                <MessageBubble
+                                    key={i}
+                                    role={msg.role}
+                                    content={msg.content}
+                                    type={msg.type}
+                                    agentType={selectedAgent}
+                                    images={msg.images}
+                                    timestamp={msg.timestamp}
+                                    isThinking={msg.isThinking}
+                                    streamSteps={msg.streamSteps}
+                                />
+                            ))}
+
+                            {/* Processing indicator */}
+                            {isProcessing && chatHistory[chatHistory.length - 1]?.streamSteps?.length === 0 && (
+                                <div className="flex items-center gap-2 text-sm text-gray-500">
+                                    <div className="flex gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '0ms' }} />
+                                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '150ms' }} />
+                                        <div className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '300ms' }} />
+                                    </div>
+                                    <span>思考中...</span>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Input Area */}
+                        <div className="p-4 border-t border-gray-100 bg-white">
+                            <div
+                                className={`relative bg-white rounded-[26px] transition-all shadow-sm ${isDragging
+                                    ? 'border border-blue-400 bg-blue-50'
+                                    : ''
+                                    }`}
+                                onDragOver={handleDragOver}
+                                onDragLeave={handleDragLeave}
+                                onDrop={handleDrop}
+                            >
+                                {/* Uploaded Images Preview (File Chips) */}
+                                {uploadedImages.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 px-4 pt-4 pb-2">
+                                        {uploadedImages.map((img) => (
+                                            <div
+                                                key={img.id}
+                                                className="group relative flex items-center gap-2 bg-white rounded-md pr-2 overflow-hidden h-8 animate-in fade-in zoom-in duration-200 border border-gray-200 shadow-sm"
+                                            >
+                                                {/* Thumbnail */}
+                                                <div className="w-8 h-full shrink-0 border-r border-gray-100">
+                                                    <img
+                                                        src={img.preview}
+                                                        alt={img.file.name}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                </div>
+
+                                                {/* Filename */}
+                                                <span className="text-xs text-gray-600 max-w-[120px] truncate leading-none font-medium">
+                                                    {img.file.name}
+                                                </span>
+
+                                                {/* Remove Button */}
+                                                <button
+                                                    onClick={() => removeImage(img.id)}
+                                                    className="w-4 h-4 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors ml-0.5"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {/* Drag overlay */}
+                                {isDragging && (
+                                    <div className="absolute inset-0 bg-blue-50/90 rounded-2xl flex items-center justify-center z-10">
+                                        <div className="text-center">
+                                            <ImageIcon className="w-8 h-8 text-blue-500 mx-auto mb-2" />
+                                            <p className="text-sm text-blue-600 font-medium">松开以添加图片</p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <textarea
+                                    ref={textareaRef}
+                                    value={prompt}
+                                    onChange={(e) => setPrompt(e.target.value)}
+                                    onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleSend())}
+                                    onPaste={handlePaste}
+                                    disabled={isProcessing}
+                                    placeholder={
+                                        isProcessing
+                                            ? "AI 正在思考并生成中..."
+                                            : (uploadedImages.length > 0 ? "描述您希望 AI 如何分析这些图片..." : "请输入你的设计需求，可粘贴图片")
+                                    }
+                                    autoFocus={false}
+                                    className={`w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 resize-none px-4 pb-12 text-sm text-gray-900 min-h-[52px] placeholder:text-[#CCCCCC] ${uploadedImages.length > 0 ? 'pt-2' : 'pt-3'} ${isProcessing ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                />
+
+                                {/* Hidden file input */}
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    className="hidden"
+                                    onChange={(e) => handleFileSelect(e.target.files)}
+                                />
+
+                                {/* Bottom Toolbar */}
+                                <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between px-1">
+                                    {/* Left: Attachment + Agent Dropdown */}
+                                    <div className="flex items-center gap-2">
+                                        <Tooltip content="添加图片 (支持粘贴)" side="top">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8 text-gray-400 hover:text-gray-600 hover:bg-gray-100/50 rounded-full"
+                                                onClick={() => fileInputRef.current?.click()}
+                                            >
+                                                <Paperclip className="w-[18px] h-[18px]" />
+                                            </Button>
+                                        </Tooltip>
+                                        <AgentDropdown />
+                                    </div>
+
+                                    {/* Right: Mode Toggles + Send */}
+                                    <div className="flex items-center gap-1">
+                                        <ModeToggles />
+                                        <div className="w-px h-4 bg-gray-200 mx-1" /> {/* Divider */}
+                                        <Tooltip content={isProcessing ? "AI 正在处理" : "发送"} side="top">
+                                            <Button
+                                                size="icon"
+                                                onClick={() => handleSend()}
+                                                disabled={!hasContent || isProcessing}
+                                                className={`w-8 h-8 rounded-full transition-all flex items-center justify-center ${hasContent && !isProcessing
+                                                    ? 'bg-black text-white hover:bg-gray-800 shadow-md transform hover:scale-105'
+                                                    : 'bg-[#F2F2F2] text-[#CCCCCC] cursor-not-allowed'
+                                                    }`}
+                                            >
+                                                {isProcessing ? (
+                                                    <Loader2 className="w-4 h-4 animate-spin text-gray-400" />
+                                                ) : (
+                                                    <ArrowUp className="w-4 h-4" strokeWidth={2.5} />
+                                                )}
+                                            </Button>
+                                        </Tooltip>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </>
+                )}
+            </aside>
+        </>
+    )
+}
