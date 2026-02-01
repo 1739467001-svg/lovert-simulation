@@ -22,9 +22,14 @@ export class ReplicateProvider implements ModelProvider {
 
             const { width = 1024, height = 1024, steps = 28, seed } = options
 
-            // Use Flux Pro model
+            // Use latest Flux model - Flux 1.1 Pro Ultra (最新版本)
+            // 可选模型:
+            // - "black-forest-labs/flux-1.1-pro-ultra" (最新最强)
+            // - "black-forest-labs/flux-pro" (稳定版)
+            // - "black-forest-labs/flux-dev" (开发版)
+            // - "black-forest-labs/flux-schnell" (快速版)
             const output = await replicate.run(
-                "black-forest-labs/flux-1.1-pro",
+                "black-forest-labs/flux-1.1-pro-ultra",
                 {
                     input: {
                         prompt: prompt,
@@ -32,6 +37,9 @@ export class ReplicateProvider implements ModelProvider {
                         height: height,
                         num_inference_steps: steps,
                         guidance_scale: 3.5,
+                        output_format: "webp",
+                        output_quality: 90,
+                        aspect_ratio: `${width}:${height}`,
                         ...(seed && { seed })
                     }
                 }
@@ -41,7 +49,7 @@ export class ReplicateProvider implements ModelProvider {
 
             return {
                 imageUrl: imageUrl,
-                model: 'flux-1.1-pro',
+                model: 'flux-1.1-pro-ultra',
                 provider: 'Replicate',
                 generationTime: Date.now() - startTime,
                 revisedPrompt: prompt

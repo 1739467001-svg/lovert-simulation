@@ -97,8 +97,8 @@ export class VolcengineProvider implements ModelProvider {
 
         const { width = 2048, height = 2048 } = options
 
-        // Default to the model specified by user request: doubao-seedream-4-5-251128
-        const model = process.env.VOLCENGINE_MODEL_IMAGE || 'doubao-seedream-4-5-251128'
+        // Default to the model specified by user request: doubao-seedream-5-0-250128 (最新版本)
+        const model = process.env.VOLCENGINE_MODEL_IMAGE || 'doubao-seedream-5-0-250128'
 
         try {
             console.log(`[VolcengineProvider] Generating image with model: ${model}`)
@@ -174,6 +174,149 @@ export class VolcengineProvider implements ModelProvider {
             throw new Error(`Volcengine generation failed: ${error.message}`)
         }
     }
+    /**
+     * 删除或取消视频/3D生成任务
+     */
+    async deleteTask(taskId: string): Promise<{
+        success: boolean
+        message: string
+    }> {
+        if (!this.apiKey) {
+            throw new Error('Volcengine ARK API Key not configured')
+        }
+
+        try {
+            console.log(`[VolcengineProvider] Deleting task: ${taskId}`)
+
+            const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
+            const response = await fetch(`${baseUrl}/contents/generations/tasks/${taskId}`, {
+                method: 'DELETE',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.apiKey}`
+                }
+            })
+
+            if (!response.ok) {
+                const errorText = await response.text()
+                throw new Error(`Volcengine delete task API error: ${errorText}`)
+            }
+
+            const result = await response.json()
+            console.log(`[VolcengineProvider] Task deleted successfully`)
+
+            return {
+                success: true,
+                message: 'Task deleted successfully'
+            }
+
+        } catch (error: any) {
+            console.error('[VolcengineProvider] Delete task error:', error)
+            throw new Error(`Volcengine delete task failed: ${error.message}`)
+        }
+    }
+
+    /**
+     * 查询视频生成任务列表
+     */
+    async listVideoTasks(params: {
+        pageNum?: number // 1-500
+        pageSize?: number // 1-500
+        status?: 'queued' | 'running' | 'cancelled' | 'succeeded' | 'failed'
+        taskIds?: string[] // 任务ID列表
+        model?: string // 模型ID
+        serviceTier?: 'default' | 'flex'
+    } = {}): Promise<{
+        total: number
+        items: Array<{
+            id: string
+            model: string
+            status: string
+            content?: {
+                video_url: string
+                last_frame_url?: string
+            }
+            error?: {
+                code: string
+                message: string
+            }
+            created_at: number
+            updated_at: number
+            seed: number
+            resolution: string
+            ratio: string
+            duration?: number
+            frames?: number
+            framespersecond: number
+            generate_audio?: boolean
+            draft?: boolean
+            draft_task_id?: string
+            service_tier: string
+            execution_expires_after: number
+            usage: {
+                completion_tokens: number
+                total_tokens: number
+            }
+        }>
+    }> {
+        if (!this.apiKey) {
+            throw new Error('Volcengine ARK API Key not configured')
+        }
+
+        try {
+            // 构建查询参数
+            const queryParams = new URLSearchParams()
+            
+            if (params.pageNum) {
+                queryParams.append('page_num', params.pageNum.toString())
+            }
+            if (params.pageSize) {
+                queryParams.append('page_size', params.pageSize.toString())
+            }
+            if (params.status) {
+                queryParams.append('filter.status', params.status)
+            }
+            if (params.taskIds && params.taskIds.length > 0) {
+                params.taskIds.forEach(id => {
+                    queryParams.append('filter.task_ids', id)
+                })
+            }
+            if (params.model) {
+                queryParams.append('filter.model', params.model)
+            }
+            if (params.serviceTier) {
+                queryParams.append('filter.service_tier', params.serviceTier)
+            }
+
+            const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
+            const url = `${baseUrl}/contents/generations/tasks?${queryParams.toString()}`
+            
+            console.log('[VolcengineProvider] Listing video tasks:', url)
+
+            const response = await fetch(url, {
+                method: 'GET',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.apiKey}`
+                }
+            })
+
+            if (!response.ok) {
+                const errorText = await response.text()
+                throw new Error(`Volcengine list video tasks API error: ${errorText}`)
+            }
+
+            const result = await response.json()
+            console.log(`[VolcengineProvider] Found ${result.total} tasks`)
+
+            return result
+
+        } catch (error: any) {
+            console.error('[VolcengineProvider] List video tasks error:', error)
+            throw new Error(`Volcengine list video tasks failed: ${error.message}`)
+        }
+    }
+
     async generateVideo(prompt: string, options: GenerationOptions = {}): Promise<GenerationResult> {
         const startTime = Date.now()
 
@@ -181,12 +324,13 @@ export class VolcengineProvider implements ModelProvider {
             throw new Error('Volcengine ARK API Key not configured')
         }
 
-        const model = process.env.VOLCENGINE_MODEL_VIDEO || 'doubao-seedance-1-0-pro-250528'
+        // 默认使用最新的 Seedance 1.5 pro
+        const model = process.env.VOLCENGINE_MODEL_VIDEO || 'doubao-seedance-1-5-pro-251215'
 
         try {
             console.log(`[VolcengineProvider] Generating video with model: ${model}`)
 
-            // Construct content array based on whether we have a reference image
+            // Construct content array
             const content: any[] = [
                 {
                     type: "text",
@@ -194,14 +338,111 @@ export class VolcengineProvider implements ModelProvider {
                 }
             ]
 
-            if (options.referenceImage) {
+            // 支持图生视频的多种模式
+            if (options.referenceImages && options.referenceImages.length > 0) {
+                // 首尾帧模式：2张图片
+                if (options.referenceImages.length === 2) {
+                    content.push({
+                        type: "image_url",
+                        image_url: {
+                            url: options.referenceImages[0]
+                        },
+                        role: "first_frame"
+                    })
+                    content.push({
+                        type: "image_url",
+                        image_url: {
+                            url: options.referenceImages[1]
+                        },
+                        role: "last_frame"
+                    })
+                }
+                // 参考图模式：1-4张图片（仅 Seedance 1.0 lite i2v 支持）
+                else if (options.referenceImages.length > 2) {
+                    options.referenceImages.forEach(imgUrl => {
+                        content.push({
+                            type: "image_url",
+                            image_url: {
+                                url: imgUrl
+                            },
+                            role: "reference_image"
+                        })
+                    })
+                }
+                // 首帧模式：1张图片
+                else {
+                    content.push({
+                        type: "image_url",
+                        image_url: {
+                            url: options.referenceImages[0]
+                        },
+                        role: "first_frame"
+                    })
+                }
+            } else if (options.referenceImage) {
+                // 兼容旧的单图片参数
                 content.push({
                     type: "image_url",
                     image_url: {
                         url: options.referenceImage
-                    }
+                    },
+                    role: "first_frame"
                 })
             }
+
+            // 构建请求体
+            const requestBody: any = {
+                model: model,
+                content: content
+            }
+
+            // 添加视频参数（新方式，直接在 request body 中传入）
+            if (options.resolution) {
+                requestBody.resolution = options.resolution // 480p, 720p, 1080p
+            }
+            if (options.ratio) {
+                requestBody.ratio = options.ratio // 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, adaptive
+            }
+            if (options.duration) {
+                requestBody.duration = options.duration // 2-12秒，或 -1 表示自动选择
+            }
+            if (options.seed !== undefined) {
+                requestBody.seed = options.seed // -1 或 [0, 2^32-1]
+            }
+            if (options.cameraFixed !== undefined) {
+                requestBody.camera_fixed = options.cameraFixed // true/false
+            }
+            if (options.watermark !== undefined) {
+                requestBody.watermark = options.watermark // true/false
+            } else {
+                requestBody.watermark = false // 默认不加水印
+            }
+
+            // Seedance 1.5 pro 特有参数
+            if (options.generateAudio !== undefined) {
+                requestBody.generate_audio = options.generateAudio // true/false，是否生成音频
+            }
+            if (options.draft !== undefined) {
+                requestBody.draft = options.draft // true/false，是否生成样片
+            }
+            if (options.returnLastFrame !== undefined) {
+                requestBody.return_last_frame = options.returnLastFrame // true/false，是否返回尾帧
+            }
+
+            // 服务等级和超时设置
+            if (options.serviceTier) {
+                requestBody.service_tier = options.serviceTier // default 或 flex
+            }
+            if (options.executionExpiresAfter) {
+                requestBody.execution_expires_after = options.executionExpiresAfter // 3600-259200秒
+            }
+
+            // 回调地址
+            if (options.callbackUrl) {
+                requestBody.callback_url = options.callbackUrl
+            }
+
+            console.log('[VolcengineProvider] Request body:', JSON.stringify(requestBody, null, 2))
 
             const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
             const response = await fetch(`${baseUrl}/contents/generations/tasks`, {
@@ -210,10 +451,7 @@ export class VolcengineProvider implements ModelProvider {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${this.apiKey}`
                 },
-                body: JSON.stringify({
-                    model: model,
-                    content: content
-                })
+                body: JSON.stringify(requestBody)
             })
 
             if (!response.ok) {
@@ -230,10 +468,14 @@ export class VolcengineProvider implements ModelProvider {
             console.log(`[VolcengineProvider] Video task created: ${result.id}`)
 
             // Poll for result
-            const videoUrl = await this.pollTaskResult(result.id)
+            const taskResult = await this.pollVideoTaskResult(result.id)
 
             return {
-                videoUrl,
+                videoUrl: taskResult.videoUrl,
+                lastFrameUrl: taskResult.lastFrameUrl,
+                duration: taskResult.duration,
+                ratio: taskResult.ratio,
+                resolution: taskResult.resolution,
                 model: model,
                 provider: 'Volcano Engine',
                 generationTime: Date.now() - startTime,
@@ -253,6 +495,7 @@ export class VolcengineProvider implements ModelProvider {
             throw new Error('Volcengine ARK API Key not configured')
         }
 
+        // 默认使用最新的 Seed3D 1.0
         const model = process.env.VOLCENGINE_MODEL_3D || 'doubao-seed3d-1-0-250928'
 
         try {
@@ -262,11 +505,23 @@ export class VolcengineProvider implements ModelProvider {
                 throw new Error('Reference image is required for 3D generation')
             }
 
+            // 构建文本参数
+            // 默认参数：中等面数（100000面）+ glb 格式
+            let textParams = prompt || '--subdivisionlevel medium --fileformat glb'
+            
+            // 如果用户没有指定参数，使用默认值
+            if (!textParams.includes('--subdivisionlevel')) {
+                textParams += ' --subdivisionlevel medium'
+            }
+            if (!textParams.includes('--fileformat')) {
+                textParams += ' --fileformat glb'
+            }
+
             // Construct content array
             const content: any[] = [
                 {
                     type: "text",
-                    text: prompt || "--subdivisionlevel medium --fileformat glb"
+                    text: textParams
                 },
                 {
                     type: "image_url",
@@ -276,6 +531,18 @@ export class VolcengineProvider implements ModelProvider {
                 }
             ]
 
+            const requestBody: any = {
+                model: model,
+                content: content
+            }
+
+            // 回调地址
+            if (options.callbackUrl) {
+                requestBody.callback_url = options.callbackUrl
+            }
+
+            console.log('[VolcengineProvider] 3D Request body:', JSON.stringify(requestBody, null, 2))
+
             const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
             const response = await fetch(`${baseUrl}/contents/generations/tasks`, {
                 method: 'POST',
@@ -283,10 +550,7 @@ export class VolcengineProvider implements ModelProvider {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${this.apiKey}`
                 },
-                body: JSON.stringify({
-                    model: model,
-                    content: content
-                })
+                body: JSON.stringify(requestBody)
             })
 
             if (!response.ok) {
@@ -302,15 +566,16 @@ export class VolcengineProvider implements ModelProvider {
 
             console.log(`[VolcengineProvider] 3D task created: ${result.id}`)
 
-            // Poll for result
-            const modelUrl = await this.pollTaskResult(result.id)
+            // Poll for result (3D 生成耗时较长，需要更长的轮询时间)
+            const taskResult = await this.poll3DTaskResult(result.id)
 
             return {
-                modelUrl,
+                modelUrl: taskResult.modelUrl,
                 model: model,
                 provider: 'Volcano Engine',
                 generationTime: Date.now() - startTime,
-                revisedPrompt: prompt
+                revisedPrompt: prompt,
+                usage: taskResult.usage
             }
 
         } catch (error: any) {
@@ -319,14 +584,25 @@ export class VolcengineProvider implements ModelProvider {
         }
     }
 
-    private async pollTaskResult(taskId: string, maxAttempts = 60): Promise<string> {
+    private async poll3DTaskResult(taskId: string, maxAttempts = 180): Promise<{
+        modelUrl: string
+        usage?: {
+            completion_tokens: number
+            total_tokens: number
+        }
+    }> {
+        // 3D 生成耗时较长（5-15分钟），增加轮询次数
+        // 180次 × 10秒 = 1800秒 = 30分钟
+        const pollInterval = 10000 // 10秒
+        
         for (let i = 0; i < maxAttempts; i++) {
-            await new Promise(resolve => setTimeout(resolve, 2000)) // Wait 2s between checks
+            await new Promise(resolve => setTimeout(resolve, pollInterval))
 
             try {
                 const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
                 const response = await fetch(`${baseUrl}/contents/generations/tasks/${taskId}`, {
                     headers: {
+                        'Content-Type': 'application/json',
                         'Authorization': `Bearer ${this.apiKey}`
                     }
                 })
@@ -339,45 +615,147 @@ export class VolcengineProvider implements ModelProvider {
                 const result = await response.json()
                 const status = result.status
 
-                if (status === 'Succeeded') {
-                    // Check content for video url or 3D url
-
-                    // 1. Check for video
-                    if (result.content?.video_source?.url) return result.content.video_source.url
-                    if (result.content?.[0]?.video_source?.url) return result.content[0].video_source.url
-
-                    // 2. Check for binary_data_url (3D model)
-                    if (result.content?.binary_data_url) return result.content.binary_data_url
-                    if (result.content?.[0]?.binary_data_url) return result.content[0].binary_data_url
-
-                    // 3. Fallback generic check
-                    if (result.video_url) return result.video_url
-                    if (result.model_url) return result.model_url
-                    if (result.url) return result.url
-
-                    console.log('Video/3D Result Structure:', JSON.stringify(result))
-
-                    // If we are here, we succeeded but didn't find the URL in expected places.
-                    // Try to return ANY url found in content
-                    if (result.content) {
-                        const contentStr = JSON.stringify(result.content)
-                        const urlMatch = contentStr.match(/"url":"([^"]+)"/)
-                        if (urlMatch) return urlMatch[1]
-                    }
-
-                    return ''
-                } else if (status === 'Failed' || status === 'Cancelled') {
-                    throw new Error(`Video task failed: ${status} - ${JSON.stringify(result.error)}`)
+                // 每分钟打印一次进度（避免日志过多）
+                if (i % 6 === 0 || status === 'succeeded' || status === 'failed') {
+                    const elapsedMinutes = Math.floor((i * pollInterval) / 60000)
+                    const elapsedSeconds = Math.floor(((i * pollInterval) % 60000) / 1000)
+                    console.log(`[VolcengineProvider] 3D Task ${taskId} status: ${status} (${elapsedMinutes}m ${elapsedSeconds}s elapsed)`)
                 }
 
-                // If Running/Queued, continue loop
+                if (status === 'succeeded') {
+                    // 检查 3D 模型 URL（根据文档，应该在 content.video_url 字段）
+                    let modelUrl = result.content?.video_url
+                    
+                    // 尝试其他可能的字段
+                    if (!modelUrl) {
+                        modelUrl = result.content?.binary_data_url || 
+                                  result.content?.[0]?.binary_data_url ||
+                                  result.model_url ||
+                                  result.url
+                    }
 
-            } catch (e) {
+                    if (!modelUrl) {
+                        console.log('3D Result Structure:', JSON.stringify(result, null, 2))
+                        throw new Error('No 3D model URL in succeeded task result')
+                    }
+
+                    const totalTime = Math.floor((i * pollInterval) / 1000)
+                    console.log(`[VolcengineProvider] 3D generation succeeded after ${totalTime}s!`)
+                    console.log('[VolcengineProvider] 3D Model URL:', modelUrl)
+
+                    return {
+                        modelUrl: modelUrl,
+                        usage: result.usage
+                    }
+                } else if (status === 'failed' || status === 'cancelled') {
+                    const errorMsg = result.error?.message || 'Unknown error'
+                    console.error(`[VolcengineProvider] 3D task ${status}:`, errorMsg)
+                    throw new Error(`3D task ${status}: ${errorMsg}`)
+                } else if (status === 'expired') {
+                    throw new Error('3D task expired (timeout)')
+                }
+
+                // If queued/running, continue loop
+                // 不需要每次都打印，避免日志过多
+
+            } catch (e: any) {
+                if (e.message.includes('failed') || e.message.includes('expired') || e.message.includes('No 3D model URL')) {
+                    throw e
+                }
                 console.error('[VolcengineProvider] Poll error:', e)
+                // 继续轮询，不要因为单次失败就放弃
             }
         }
 
-        throw new Error('Video generation timed out')
+        const totalMinutes = Math.floor((maxAttempts * pollInterval) / 60000)
+        throw new Error(`3D generation timed out after ${totalMinutes} minutes. Task ID: ${taskId}. Please check the task status manually using the listVideoTasks API.`)
+    }
+
+    private async pollVideoTaskResult(taskId: string, maxAttempts = 200): Promise<{
+        videoUrl: string
+        lastFrameUrl?: string
+        duration?: number
+        ratio?: string
+        resolution?: string
+    }> {
+        // Doubao Seedance 视频生成通常需要 5-10 分钟
+        // 增加轮询次数到 200 次，每次 5 秒，总共最多等待 16.6 分钟
+        const pollInterval = 5000 // 5秒间隔
+        
+        for (let i = 0; i < maxAttempts; i++) {
+            await new Promise(resolve => setTimeout(resolve, pollInterval))
+
+            try {
+                const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
+                const response = await fetch(`${baseUrl}/contents/generations/tasks/${taskId}`, {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${this.apiKey}`
+                    }
+                })
+
+                if (!response.ok) {
+                    console.warn(`[VolcengineProvider] Poll failed: ${response.status}`)
+                    continue
+                }
+
+                const result = await response.json()
+                const status = result.status
+
+                // 每30秒打印一次进度（避免日志过多）
+                if (i % 6 === 0 || status === 'succeeded' || status === 'failed') {
+                    const elapsedMinutes = Math.floor((i * pollInterval) / 60000)
+                    const elapsedSeconds = Math.floor(((i * pollInterval) % 60000) / 1000)
+                    console.log(`[VolcengineProvider] Task ${taskId} status: ${status} (${elapsedMinutes}m ${elapsedSeconds}s elapsed)`)
+                }
+
+                if (status === 'succeeded') {
+                    // 提取视频 URL
+                    const videoUrl = result.content?.video_url
+                    if (!videoUrl) {
+                        console.error('[VolcengineProvider] Task result:', JSON.stringify(result, null, 2))
+                        throw new Error('No video URL in succeeded task result')
+                    }
+
+                    const totalTime = Math.floor((i * pollInterval) / 1000)
+                    console.log(`[VolcengineProvider] Video generation succeeded after ${totalTime}s!`)
+                    console.log('[VolcengineProvider] Video URL:', videoUrl)
+
+                    // 返回完整的任务结果
+                    return {
+                        videoUrl: videoUrl,
+                        lastFrameUrl: result.content?.last_frame_url,
+                        duration: result.duration,
+                        ratio: result.ratio,
+                        resolution: result.resolution
+                    }
+                } else if (status === 'failed' || status === 'cancelled') {
+                    const errorMsg = result.error?.message || 'Unknown error'
+                    console.error(`[VolcengineProvider] Task ${status}:`, errorMsg)
+                    throw new Error(`Video task ${status}: ${errorMsg}`)
+                } else if (status === 'expired') {
+                    throw new Error('Video task expired (timeout)')
+                }
+
+                // If queued/running, continue loop
+                // 不需要每次都打印，避免日志过多
+
+            } catch (e: any) {
+                if (e.message.includes('failed') || e.message.includes('expired') || e.message.includes('No video URL')) {
+                    throw e
+                }
+                console.error('[VolcengineProvider] Poll error:', e)
+                // 继续轮询，不要因为单次失败就放弃
+            }
+        }
+
+        const totalMinutes = Math.floor((maxAttempts * pollInterval) / 60000)
+        throw new Error(`Video generation timed out after ${totalMinutes} minutes. Task ID: ${taskId}. Please check the task status manually using the listVideoTasks API.`)
+    }
+
+    private async pollTaskResult(taskId: string, maxAttempts = 60): Promise<string> {
+        const result = await this.pollVideoTaskResult(taskId, maxAttempts)
+        return result.videoUrl
     }
 
     // 智能分割 - 移除背景

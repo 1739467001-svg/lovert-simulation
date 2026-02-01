@@ -10,13 +10,14 @@ datasource db {
 }
 
 model Project {
-  id        String    @id @default(uuid())
-  title     String
-  content   String    // JSON string for canvas state
-  thumbnail String?   // Project preview image (Data URL)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  messages  Message[]
+  id             String          @id @default(uuid())
+  title          String
+  content        String          // JSON string for canvas state
+  thumbnail      String?         // Project preview image (Data URL)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  messages       Message[]
+  generatedFiles GeneratedFile[]
 }
 
 model Message {
@@ -28,4 +29,27 @@ model Message {
   type      String   // 'text' | 'reasoning' | 'gallery' | 'image' | 'video'
   metadata  String?  // JSON string for images, agents involved, etc.
   createdAt DateTime @default(now())
+}
+
+model GeneratedFile {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileType    String   // 'image' | 'video' | '3d' | 'audio'
+  fileUrl     String   // URL or path to the file
+  fileName    String?  // Original file name
+  fileSize    Int?     // File size in bytes
+  width       Int?     // For images/videos
+  height      Int?     // For images/videos
+  duration    Int?     // For videos/audio (in seconds)
+  thumbnail   String?  // Thumbnail URL for videos/3d
+  prompt      String?  // The prompt used to generate this file
+  model       String?  // Model used (e.g., 'gemini-3-pro-image-preview')
+  agent       String?  // Agent that generated it (e.g., 'lumen')
+  metadata    String?  // JSON string for additional info
+  createdAt   DateTime @default(now())
+  
+  @@index([projectId])
+  @@index([fileType])
+  @@index([createdAt])
 }

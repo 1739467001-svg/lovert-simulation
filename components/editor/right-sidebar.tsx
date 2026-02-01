@@ -43,6 +43,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     const [currentStreamIndex, setCurrentStreamIndex] = useState<number | null>(null)
     const [uploadedImages, setUploadedImages] = useState<UploadedImage[]>([])
     const [isDragging, setIsDragging] = useState(false)
+    const abortControllerRef = useRef<AbortController | null>(null)
 
     const { addLayer } = useCanvasStore()
     const { selectedAgent, toggleHistory, toggleFiles, expandSidebar, setSidebarExpanded } = useAgentStore()
@@ -89,6 +90,16 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     // Load chat history from DB
     useEffect(() => {
         if (!projectId) return
+
+        // 清除当前状态
+        setIsProcessing(false)
+        setCurrentStreamIndex(null)
+        setUploadedImages([])
+        setPrompt("")
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort()
+            abortControllerRef.current = null
+        }
 
         const loadHistory = async () => {
             try {
@@ -140,6 +151,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
         // Limit to 5 images
         const remainingSlots = 5 - uploadedImages.length
+        if (remainingSlots <= 0) {
+            console.log('[Upload] Maximum 5 images reached')
+            return
+        }
+
         const filesToAdd = imageFiles.slice(0, remainingSlots)
 
         for (const file of filesToAdd) {
@@ -147,6 +163,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             const preview = URL.createObjectURL(file)
             const base64 = await fileToBase64(file)
 
+            console.log('[Upload] Adding image:', { id, fileName: file.name })
             setUploadedImages(prev => [...prev, { id, file, preview, base64 }])
         }
     }
@@ -196,11 +213,41 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         })
     }
 
+    // Stop generation
+    const handleStop = () => {
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort()
+            abortControllerRef.current = null
+        }
+        setIsProcessing(false)
+        setCurrentStreamIndex(null)
+        
+        // Add stopped message
+        setChatHistory(prev => {
+            const updated = [...prev]
+            const streamIdx = updated.length - 1
+            if (updated[streamIdx]?.type === 'stream') {
+                updated[streamIdx] = {
+                    ...updated[streamIdx],
+                    streamSteps: [
+                        ...(updated[streamIdx].streamSteps || []),
+                        { step: 'error', content: '生成已停止' }
+                    ]
+                }
+            }
+            return updated
+        })
+        
+        console.log('[Chat] Generation stopped by user')
+    }
+
     // Streaming chat handler
     const handleSend = async (inputOverride?: string, imagesOverride?: UploadedImage[]) => {
         const text = inputOverride || prompt
         const currentImages = imagesOverride || uploadedImages
         if ((!text.trim() && currentImages.length === 0) || isProcessing) return
+
+        console.log('[Chat] Starting send, images:', currentImages.length, 'isProcessing:', isProcessing)
 
         // Create user message with images
         const userImages = currentImages.map(img => img.preview)
@@ -219,6 +266,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         setPrompt("")
         setUploadedImages([])
         setIsProcessing(true)
+        console.log('[Chat] Cleared prompt and images, set isProcessing to true')
 
         // Add a streaming message placeholder
         const streamMsgIndex = chatHistory.length + 1
@@ -231,6 +279,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         setChatHistory(prev => [...prev, streamMsg])
         setCurrentStreamIndex(streamMsgIndex)
 
+        // Create abort controller for this request
+        abortControllerRef.current = new AbortController()
+
         try {
             const response = await fetch('/api/chat/stream', {
                 method: 'POST',
@@ -240,8 +291,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                     projectId,
                     modelId: useAgentStore.getState().selectedModel,
                     thinkingMode: useAgentStore.getState().thinkingMode,
+                    networkMode: useAgentStore.getState().networkMode,
+                    autoModelSelection: useAgentStore.getState().autoModelSelection,
                     images: imageBase64s // Send base64 images
-                })
+                }),
+                signal: abortControllerRef.current.signal
             })
 
             if (!response.ok) throw new Error('Stream failed')
@@ -250,6 +304,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             const reader = response.body.getReader()
             const decoder = new TextDecoder()
             let buffer = ''
+            let streamComplete = false
 
             while (true) {
                 const { done, value } = await reader.read()
@@ -270,10 +325,18 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     const updated = [...prev]
                                     const streamIdx = updated.length - 1
                                     if (updated[streamIdx]?.type === 'stream') {
+                                        const existingSteps = updated[streamIdx].streamSteps || []
+                                        
+                                        // Close loading state of all previous steps
+                                        const updatedSteps = existingSteps.map(step => ({
+                                            ...step,
+                                            isLoading: false
+                                        }))
+                                        
                                         updated[streamIdx] = {
                                             ...updated[streamIdx],
                                             streamSteps: [
-                                                ...(updated[streamIdx].streamSteps || []),
+                                                ...updatedSteps,
                                                 data as StreamStep
                                             ]
                                         }
@@ -281,40 +344,90 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     return updated
                                 })
 
-                                // Add image to canvas if complete step has imageUrl
-                                if (data.step === 'complete' && data.imageUrl) {
+                                // Add image or video to canvas if complete step has imageUrl or videoUrl
+                                if (data.step === 'complete') {
                                     // Get current canvas state for viewport-centered positioning
                                     const { zoom, stagePos, layers } = useCanvasStore.getState()
 
-                                    // Load image to get actual dimensions
-                                    const getImageDimensions = (url: string): Promise<{ width: number; height: number }> => {
-                                        return new Promise((resolve) => {
-                                            const img = new globalThis.Image()
-                                            img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
-                                            img.onerror = () => resolve({ width: 512, height: 512 }) // Fallback
-                                            img.src = url
+                                    // 处理视频
+                                    if (data.videoUrl) {
+                                        console.log('[Chat] Adding video to canvas:', data.videoUrl)
+                                        console.log('[Chat] Video layer type will be: video')
+                                        
+                                        // Load video to get actual dimensions
+                                        const getVideoDimensions = (url: string): Promise<{ width: number; height: number }> => {
+                                            return new Promise((resolve) => {
+                                                const video = document.createElement('video')
+                                                video.onloadedmetadata = () => {
+                                                    resolve({ width: video.videoWidth, height: video.videoHeight })
+                                                }
+                                                video.onerror = () => resolve({ width: 1280, height: 720 }) // Fallback 16:9
+                                                video.src = url
+                                            })
+                                        }
+
+                                        // Get actual video dimensions
+                                        const { width: videoWidth, height: videoHeight } = await getVideoDimensions(data.videoUrl)
+
+                                        // Calculate the center of the visible viewport in canvas coordinates
+                                        const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
+                                        const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
+
+                                        // Center the video on the viewport center
+                                        const x = viewportCenterX - videoWidth / 2
+                                        const y = viewportCenterY - videoHeight / 2
+
+                                        console.log('[Chat] Adding video layer to canvas:', {
+                                            type: 'video',
+                                            x, y,
+                                            width: videoWidth,
+                                            height: videoHeight,
+                                            src: data.videoUrl
+                                        })
+
+                                        addLayer({
+                                            type: 'video',
+                                            x,
+                                            y,
+                                            width: videoWidth,
+                                            height: videoHeight,
+                                            src: data.videoUrl
                                         })
                                     }
+                                    // 处理图片
+                                    else if (data.imageUrl) {
+                                        console.log('[Chat] Adding image to canvas:', data.imageUrl)
+                                        
+                                        // Load image to get actual dimensions
+                                        const getImageDimensions = (url: string): Promise<{ width: number; height: number }> => {
+                                            return new Promise((resolve) => {
+                                                const img = new globalThis.Image()
+                                                img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
+                                                img.onerror = () => resolve({ width: 512, height: 512 }) // Fallback
+                                                img.src = url
+                                            })
+                                        }
 
-                                    // Get actual image dimensions
-                                    const { width: imageWidth, height: imageHeight } = await getImageDimensions(data.imageUrl)
+                                        // Get actual image dimensions
+                                        const { width: imageWidth, height: imageHeight } = await getImageDimensions(data.imageUrl)
 
-                                    // Calculate the center of the visible viewport in canvas coordinates
-                                    const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
-                                    const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
+                                        // Calculate the center of the visible viewport in canvas coordinates
+                                        const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
+                                        const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
 
-                                    // Center the image on the viewport center
-                                    const x = viewportCenterX - imageWidth / 2
-                                    const y = viewportCenterY - imageHeight / 2
+                                        // Center the image on the viewport center
+                                        const x = viewportCenterX - imageWidth / 2
+                                        const y = viewportCenterY - imageHeight / 2
 
-                                    addLayer({
-                                        type: 'image',
-                                        x,
-                                        y,
-                                        width: imageWidth,
-                                        height: imageHeight,
-                                        src: data.imageUrl
-                                    })
+                                        addLayer({
+                                            type: 'image',
+                                            x,
+                                            y,
+                                            width: imageWidth,
+                                            height: imageHeight,
+                                            src: data.imageUrl
+                                        })
+                                    }
                                 }
                             } else if (data.type === 'error') {
                                 // Add error step
@@ -333,7 +446,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     return updated
                                 })
                             } else if (data.type === 'done') {
-                                // Stream complete
+                                // Stream complete - set flag to exit outer loop
+                                console.log('[Chat] Received done event, stream complete')
+                                streamComplete = true
                                 break
                             }
                         } catch (e) {
@@ -341,15 +456,31 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                         }
                     }
                 }
+
+                // Exit outer loop if stream is complete
+                if (streamComplete) {
+                    break
+                }
             }
 
             setIsProcessing(false)
             setCurrentStreamIndex(null)
+            abortControllerRef.current = null
+            console.log('[Chat] Stream completed, isProcessing set to false')
 
-        } catch (error) {
+        } catch (error: any) {
             console.error("Agent Error:", error)
+            
+            // Check if it was aborted by user
+            if (error.name === 'AbortError') {
+                console.log('[Chat] Request aborted by user')
+                return
+            }
+            
             setIsProcessing(false)
             setCurrentStreamIndex(null)
+            abortControllerRef.current = null
+            console.log('[Chat] Stream error, isProcessing set to false')
 
             // Update stream message with error
             setChatHistory(prev => {
@@ -371,6 +502,17 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
     const handleCardClick = (cardPrompt: string) => {
         setPrompt(cardPrompt)
+    }
+
+    // 切换到选中的历史对话
+    const handleSelectConversation = async (selectedProjectId: string) => {
+        if (selectedProjectId === projectId) {
+            // 如果选择的是当前对话，不需要切换
+            return
+        }
+
+        // 导航到选中的对话
+        window.location.href = `/canvas?projectId=${selectedProjectId}`
     }
 
     const hasContent = prompt.trim() || uploadedImages.length > 0
@@ -513,8 +655,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                     </div>
 
                     {/* Overlay Panels */}
-                    <HistoryPanel />
-                    <FilesPanel />
+                    <HistoryPanel 
+                        currentProjectId={projectId}
+                        onSelectConversation={handleSelectConversation}
+                    />
+                    <FilesPanel projectId={projectId} />
                 </div>
 
                 {expandSidebar && (
@@ -660,12 +805,13 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between px-1">
                                     {/* Left: Attachment + Agent Dropdown */}
                                     <div className="flex items-center gap-2">
-                                        <Tooltip content="添加图片 (支持粘贴)" side="top">
+                                        <Tooltip content={uploadedImages.length >= 5 ? "最多上传 5 张图片" : "添加图片 (支持粘贴)"} side="top">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-gray-400 hover:text-gray-600 hover:bg-gray-100/50 rounded-full"
+                                                className="h-8 w-8 text-gray-400 hover:text-gray-600 hover:bg-gray-100/50 rounded-full disabled:opacity-50 disabled:cursor-not-allowed"
                                                 onClick={() => fileInputRef.current?.click()}
+                                                disabled={uploadedImages.length >= 5}
                                             >
                                                 <Paperclip className="w-[18px] h-[18px]" />
                                             </Button>
@@ -673,27 +819,37 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         <AgentDropdown />
                                     </div>
 
-                                    {/* Right: Mode Toggles + Send */}
+                                    {/* Right: Mode Toggles + Send/Stop */}
                                     <div className="flex items-center gap-1">
                                         <ModeToggles />
                                         <div className="w-px h-4 bg-gray-200 mx-1" /> {/* Divider */}
-                                        <Tooltip content={isProcessing ? "AI 正在处理" : "发送"} side="top">
-                                            <Button
-                                                size="icon"
-                                                onClick={() => handleSend()}
-                                                disabled={!hasContent || isProcessing}
-                                                className={`w-8 h-8 rounded-full transition-all flex items-center justify-center ${hasContent && !isProcessing
-                                                    ? 'bg-black text-white hover:bg-gray-800 shadow-md transform hover:scale-105'
-                                                    : 'bg-[#F2F2F2] text-[#CCCCCC] cursor-not-allowed'
-                                                    }`}
-                                            >
-                                                {isProcessing ? (
-                                                    <Loader2 className="w-4 h-4 animate-spin text-gray-400" />
-                                                ) : (
+                                        {isProcessing ? (
+                                            <Tooltip content="停止生成" side="top">
+                                                <Button
+                                                    size="icon"
+                                                    onClick={handleStop}
+                                                    className="w-8 h-8 rounded-full bg-red-500 text-white hover:bg-red-600 shadow-md transition-all flex items-center justify-center"
+                                                >
+                                                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                                                        <rect x="6" y="6" width="12" height="12" rx="1" />
+                                                    </svg>
+                                                </Button>
+                                            </Tooltip>
+                                        ) : (
+                                            <Tooltip content="发送" side="top">
+                                                <Button
+                                                    size="icon"
+                                                    onClick={() => handleSend()}
+                                                    disabled={!hasContent}
+                                                    className={`w-8 h-8 rounded-full transition-all flex items-center justify-center ${hasContent
+                                                        ? 'bg-black text-white hover:bg-gray-800 shadow-md transform hover:scale-105'
+                                                        : 'bg-[#F2F2F2] text-[#CCCCCC] cursor-not-allowed'
+                                                        }`}
+                                                >
                                                     <ArrowUp className="w-4 h-4" strokeWidth={2.5} />
-                                                )}
-                                            </Button>
-                                        </Tooltip>
+                                                </Button>
+                                            </Tooltip>
+                                        )}
                                     </div>
                                 </div>
                             </div>

@@ -1,6 +1,7 @@
 "use client"
 
-import { AgentType } from '@/lib/agent/personas'
+import React from 'react'
+import { AgentType } from '@/lib/agent/personas-v3'
 import { AgentAvatar } from './agent-avatar'
 import { Lightbulb, Loader2, Download } from 'lucide-react'
 import { CollapsibleStep, ImageGallery, FeatureList, ModelTag } from './collapsible-step'
@@ -13,10 +14,15 @@ export interface StreamStep {
     features?: string[]
     images?: string[]
     imageUrl?: string
+    videoUrl?: string
+    modelUrl?: string
     modelName?: string
     isCollapsible?: boolean
     isExpanded?: boolean
     isLoading?: boolean
+    estimatedTime?: number  // 预计时间（秒）
+    startTime?: number      // 开始时间戳
+    projectId?: string      // 对话 ID
 }
 
 interface MessageBubbleProps {
@@ -254,12 +260,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
             )
 
         case 'generating':
-            return (
-                <div className="space-y-2">
-                    <p className="text-sm text-gray-700">{step.content}</p>
-                    {step.modelName && <ModelTag modelName={step.modelName} />}
-                </div>
-            )
+            return <GeneratingPlaceholder step={step} />
 
         case 'complete':
             return (
@@ -343,6 +344,26 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                             {step.content}
                         </div>
                     )}
+
+                    {/* 对话 ID 显示 */}
+                    {step.projectId && (
+                        <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
+                            <span className="text-[10px] text-gray-400">对话 ID:</span>
+                            <code className="text-[10px] text-gray-500 bg-gray-50 px-2 py-1 rounded font-mono select-all">
+                                {step.projectId}
+                            </code>
+                            <button
+                                onClick={() => {
+                                    navigator.clipboard.writeText(step.projectId!)
+                                    // 可以添加一个 toast 提示
+                                }}
+                                className="text-[10px] text-blue-500 hover:text-blue-600 transition-colors"
+                                title="复制对话 ID"
+                            >
+                                复制
+                            </button>
+                        </div>
+                    )}
                 </div>
             )
 
@@ -356,4 +377,112 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
         default:
             return null
     }
+}
+
+// 生成中占位符组件 - 支持动态时间
+function GeneratingPlaceholder({ step }: { step: StreamStep }) {
+    const [elapsedTime, setElapsedTime] = React.useState(0)
+    
+    React.useEffect(() => {
+        const timer = setInterval(() => {
+            setElapsedTime(prev => prev + 1)
+        }, 1000)
+        
+        return () => clearInterval(timer)
+    }, [])
+    
+    const formatTime = (seconds: number) => {
+        const mins = Math.floor(seconds / 60)
+        const secs = seconds % 60
+        return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+    }
+    
+    const estimatedTime = step.estimatedTime || 120 // 默认 2 分钟
+    const estimatedMins = Math.ceil(estimatedTime / 60)
+    
+    // 判断是否是视频生成
+    const isVideo = step.content?.includes('视频') || step.modelName?.toLowerCase().includes('video') || step.modelName?.toLowerCase().includes('seedance')
+    const is3D = step.content?.includes('3D') || step.content?.includes('3d') || step.modelName?.toLowerCase().includes('3d')
+    
+    // 根据类型选择图标和文案
+    const icon = isVideo ? (
+        <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <polygon points="23 7 16 12 23 17 23 7"/>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+        </svg>
+    ) : is3D ? (
+        <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+        </svg>
+    ) : (
+        <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+        </svg>
+    )
+    
+    const title = isVideo ? '视频生成中' : is3D ? '3D模型生成中' : '设计图生成中'
+    const subtitle = isVideo ? `使用 ${step.modelName || '视频模型'} 生成视频...` : 
+                     is3D ? `使用 ${step.modelName || '3D模型'} 生成3D模型...` :
+                     `使用 ${step.modelName || '图片模型'} 生成图片...`
+    
+    return (
+        <div className="space-y-3">
+            <p className="text-sm text-gray-700">{step.content}</p>
+            {step.modelName && <ModelTag modelName={step.modelName} />}
+            
+            {/* 生成中占位符 - 参考设计图效果 */}
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="aspect-square bg-gradient-to-br from-gray-50 via-gray-100 to-gray-50 relative flex items-center justify-center">
+                    {/* 闪烁动画背景 */}
+                    <div className="absolute inset-0 animate-shimmer" 
+                         style={{
+                             background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent)',
+                             backgroundSize: '200% 100%'
+                         }}
+                    />
+                    
+                    {/* 中心内容 */}
+                    <div className="relative z-10 text-center px-6">
+                        {/* 图标 */}
+                        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-lg">
+                            {icon}
+                        </div>
+                        
+                        {/* 文字信息 */}
+                        <div className="space-y-2">
+                            <p className="text-base font-semibold text-gray-900">{title}</p>
+                            <p className="text-sm text-gray-600">{subtitle}</p>
+                        </div>
+                    </div>
+                </div>
+                
+                {/* 底部进度条和时间 */}
+                <div className="px-4 py-3 bg-gray-50/80 backdrop-blur-sm border-t border-gray-100">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                        <span className="text-gray-600 flex items-center gap-1">
+                            <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+                            </svg>
+                            {subtitle}
+                        </span>
+                        <span className="text-gray-500 font-medium">
+                            {formatTime(elapsedTime)} / {estimatedMins}分钟
+                        </span>
+                    </div>
+                    
+                    {/* 进度条 */}
+                    <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-blue-500 rounded-full animate-progress" 
+                             style={{
+                                 backgroundSize: '200% 100%'
+                             }}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    )
 }

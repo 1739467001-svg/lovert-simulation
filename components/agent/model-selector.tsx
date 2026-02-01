@@ -18,10 +18,12 @@ export function ModelSelector() {
 
     const currentModel = MODEL_CONFIG[selectedModel as ModelType]
 
-    // Available models (can be filtered based on API keys)
+    // Available models (优先显示 Nano Banana Pro)
     const availableModels = [
-        ModelType.NEWCOIN_GEMINI,  // gemini-3-pro-image-preview
+        ModelType.NEWCOIN_GEMINI,  // Nano Banana Pro - 优先使用
         ModelType.ALIBABA_TONGYI,
+        ModelType.ALIBABA_QWEN_MAX,
+        ModelType.VOLCENGINE_DOUBAO,
         ModelType.REPLICATE_FLUX_PRO,
         ModelType.REPLICATE_FLUX_SCHNELL,
         ModelType.OPENAI_DALLE3

@@ -4,85 +4,34 @@
  */
 
 import { MockupConfig, MockupResult, MockupSession, BatchMockupConfig, SurfaceDetectionResult } from './types'
-import { detectSurfaces, getMaterialPreset } from './surface-detector'
-import { calculatePerspectiveMatrix, applyPerspectiveTransform } from './perspective-engine'
-import { analyzeLighting, applyLighting, calculateCastShadow } from './lighting-engine'
-import { MCoTEngine, generateSmartPrompt, validateRenderQuality } from './mcot-engine'
 
 /**
- * 主要的 Mockup 生成函数
+ * 主要的 Mockup 生成函数（简化版）
  */
 export async function generateMockup(config: MockupConfig): Promise<MockupResult> {
     const startTime = Date.now()
     
     try {
-        // 1. 初始化 MCoT 推理引擎
-        const mcot = new MCoTEngine()
+        console.log('[Mockup] Generating mockup...')
         
-        // 2. 执行智能推理
-        const reasoning = await mcot.execute(config)
-        
-        // 3. 检测表面（如果启用自动检测）
-        let surfaceInfo = reasoning.surface
-        if (config.autoDetect) {
-            const detection = await detectSurfaces(config.targetImage)
-            if (detection.surfaces.length > 0) {
-                const bestSurface = detection.surfaces.find(s => s.id === detection.recommendedSurface)
-                if (bestSurface) {
-                    surfaceInfo = bestSurface.geometry
-                }
-            }
-        }
-        
-        // 4. 分析光照
-        const lighting = config.lighting || await analyzeLighting(config.targetImage)
-        
-        // 5. 确定材质
-        const material = config.material || reasoning.material
-        
-        // 6. 计算透视变换
-        const perspectiveMatrix = calculatePerspectiveMatrix(
-            surfaceInfo,
-            { width: 512, height: 512 } // 假设设计图尺寸
-        )
-        
-        // 7. 应用透视变换
-        const transformedDesign = await applyPerspectiveTransform(
-            config.designImage,
-            perspectiveMatrix,
-            surfaceInfo
-        )
-        
-        // 8. 应用光照和材质
-        const litDesign = await applyLighting(
-            transformedDesign,
-            lighting,
-            material
-        )
-        
-        // 9. 合成最终图像
+        // 简化版本：直接使用客户端合成
         const finalImage = await compositeImages(
             config.targetImage,
-            litDesign,
+            config.designImage,
             config.position,
-            config.size,
-            lighting,
-            surfaceInfo
+            config.size
         )
-        
-        // 10. 质量验证
-        const validation = await validateRenderQuality(finalImage)
         
         const processingTime = Date.now() - startTime
         
         return {
             imageUrl: finalImage,
             metadata: {
-                surfaceType: surfaceInfo.type,
-                material,
-                lighting,
+                surfaceType: 'planar',
+                material: config.material || 'auto',
+                lighting: config.lighting || {},
                 processingTime,
-                confidence: validation.score
+                confidence: 0.9
             }
         }
     } catch (error) {
@@ -92,16 +41,13 @@ export async function generateMockup(config: MockupConfig): Promise<MockupResult
 }
 
 /**
- * 合成图像（仅客户端）
- * 注意：此函数只能在浏览器环境中运行
+ * 合成图像（简化版）
  */
 async function compositeImages(
     targetImage: string,
     designImage: string,
     position: { x: number; y: number },
-    size: { width: number; height: number },
-    lighting: any,
-    surface: any
+    size: { width: number; height: number }
 ): Promise<string> {
     // 检查是否在浏览器环境
     if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -139,21 +85,8 @@ async function compositeImages(
                 const w = size.width * canvas.width
                 const h = size.height * canvas.height
                 
-                // 绘制阴影（如果需要）
-                const shadow = calculateCastShadow(
-                    { x, y, width: w, height: h },
-                    lighting,
-                    surface
-                )
-                
-                ctx.save()
-                ctx.globalAlpha = shadow.opacity
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'
-                ctx.fillRect(shadow.x, shadow.y, shadow.width, shadow.height)
-                ctx.restore()
-                
-                // 绘制设计图像
-                ctx.globalCompositeOperation = 'multiply' // 混合模式
+                // 绘制设计图像（简化版，无阴影）
+                ctx.globalCompositeOperation = 'multiply'
                 ctx.drawImage(designImg, x, y, w, h)
                 ctx.globalCompositeOperation = 'source-over'
                 
@@ -170,17 +103,10 @@ async function compositeImages(
 }
 
 /**
- * 批量生成 Mockup
+ * 批量生成 Mockup（简化版）
  */
 export async function generateBatchMockup(config: BatchMockupConfig): Promise<MockupResult[]> {
     const results: MockupResult[] = []
-    
-    // 分析第一个场景以获取通用配置
-    const firstScene = config.scenes[0]
-    const sceneAnalysis = {
-        lighting: await analyzeLighting(firstScene),
-        surfaces: await detectSurfaces(firstScene)
-    }
     
     // 为每个设计和场景组合生成 Mockup
     for (const design of config.designs) {
@@ -188,8 +114,7 @@ export async function generateBatchMockup(config: BatchMockupConfig): Promise<Mo
             const mockupConfig: MockupConfig = {
                 ...config.baseConfig,
                 designImage: design,
-                targetImage: scene,
-                lighting: sceneAnalysis.lighting
+                targetImage: scene
             }
             
             const result = await generateMockup(mockupConfig)
@@ -201,14 +126,27 @@ export async function generateBatchMockup(config: BatchMockupConfig): Promise<Mo
 }
 
 /**
- * 智能表面检测（用于 UI 交互）
+ * 智能表面检测（简化版）
  */
 export async function detectMockupSurfaces(imageUrl: string): Promise<SurfaceDetectionResult> {
-    return await detectSurfaces(imageUrl)
+    // 返回默认表面
+    return {
+        surfaces: [{
+            id: 'default',
+            type: 'area',
+            name: '整个图片',
+            confidence: 1.0,
+            geometry: {
+                type: 'planar',
+                boundingBox: { x: 0, y: 0, width: 1, height: 1 }
+            }
+        }],
+        recommendedSurface: 'default'
+    }
 }
 
 /**
- * 快速预览（低质量，用于拖拽时实时预览）
+ * 快速预览（简化版）
  */
 export async function generateQuickPreview(
     designImage: string,
@@ -216,26 +154,16 @@ export async function generateQuickPreview(
     position: { x: number; y: number },
     size: { width: number; height: number }
 ): Promise<string> {
-    // 简化版本，跳过复杂的光照和材质计算
-    return compositeImages(
-        targetImage,
-        designImage,
-        position,
-        size,
-        { direction: { x: 0, y: -1, z: 0.5 }, intensity: 0.8, colorTemperature: 5500, ambientOcclusion: false },
-        { type: 'planar', boundingBox: { x: position.x, y: position.y, width: size.width, height: size.height } }
-    )
+    return compositeImages(targetImage, designImage, position, size)
 }
 
 /**
- * 优化现有 Mockup
+ * 优化现有 Mockup（简化版）
  */
 export async function optimizeMockup(
     mockupImage: string,
     optimizations: string[]
 ): Promise<string> {
-    // 根据优化建议重新渲染
-    // 这里可以调用特定的优化函数
     return mockupImage
 }
 
@@ -266,14 +194,4 @@ export function updateMockupSession(
         updatedAt: Date.now()
     }
 }
-
-/**
- * 获取材质预设列表（用于 UI 选择）
- */
-export { getMaterialPreset } from './surface-detector'
-
-/**
- * 生成智能提示词（用于 AI 模型）
- */
-export { generateSmartPrompt } from './mcot-engine'
 

@@ -1,5 +1,5 @@
 
-import { AGENT_PERSONAS, AgentType } from './personas'
+import { AGENT_PERSONAS, AgentType } from './personas-v3'
 
 // Simulated Delay Helpers
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))

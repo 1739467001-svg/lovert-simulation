@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from 'react'
-import { AgentType, AGENT_PERSONAS } from '@/lib/agent/personas'
+import { AgentType, AGENT_PERSONAS } from '@/lib/agent/personas-v3'
 import { useAgentStore } from '@/lib/store/agent-store'
 import { AgentAvatar } from './agent-avatar'
 import { Check, ChevronDown } from 'lucide-react'

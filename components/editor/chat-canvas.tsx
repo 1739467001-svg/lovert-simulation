@@ -49,6 +49,33 @@ function useWindowDimensions() {
 
 // --- Layer Renderers ---
 
+// 实时预览图层组件
+const RealtimePreviewLayer = ({ previewUrl, targetLayer }: { previewUrl: string; targetLayer: any }) => {
+    const [image] = useImage(previewUrl);
+
+    if (!image) return null;
+
+    return (
+        <KonvaImage
+            image={image}
+            x={targetLayer.x}
+            y={targetLayer.y}
+            width={targetLayer.width}
+            height={targetLayer.height}
+            scaleX={targetLayer.scaleX || 1}
+            scaleY={targetLayer.scaleY || 1}
+            rotation={targetLayer.rotation || 0}
+            opacity={0.9}
+            listening={false}
+            shadowColor="rgba(0, 0, 0, 0.3)"
+            shadowBlur={10}
+            shadowOffset={{ x: 0, y: 4 }}
+        />
+    );
+};
+
+// --- Layer Renderers ---
+
 const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onEdit }: any) => {
     // Early return if no src
     if (!layer.src) {
@@ -197,56 +224,7 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
                 />
             )}
 
-            {/* Mockup Target Overlay */}
-            {layer.isMockupTarget && (
-                <Group
-                    x={layer.x}
-                    y={layer.y}
-                    width={layer.width}
-                    height={layer.height}
-                >
-                    <Rect
-                        width={layer.width}
-                        height={layer.height}
-                        fill="rgba(0,0,0,0.4)"
-                        stroke="#CCFF00"
-                        strokeWidth={2}
-                        dash={[10, 5]}
-                        cornerRadius={4}
-                    />
-                    <Rect
-                        x={(layer.width - 160) / 2}
-                        y={(layer.height - 40) / 2}
-                        width={160}
-                        height={40}
-                        fill="black"
-                        cornerRadius={20}
-                        opacity={0.8}
-                    />
-                    <KonvaText
-                        x={0}
-                        y={(layer.height - 40) / 2 + 12}
-                        width={layer.width}
-                        text="将图片拖放到这里"
-                        align="center"
-                        fill="white"
-                        fontSize={14}
-                        fontFamily="System-UI"
-                        fontStyle="bold"
-                    />
-                    <KonvaText
-                        x={0}
-                        y={-25}
-                        width={layer.width}
-                        text="Mockup"
-                        align="center"
-                        fill="#CCFF00"
-                        fontSize={12}
-                        fontFamily="System-UI"
-                        fontStyle="bold"
-                    />
-                </Group>
-            )}
+            {/* Mockup Target Overlay - 已移除，统一在 Mockup Mode Overlay 中渲染 */}
         </>
     );
 };
@@ -723,7 +701,17 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         mockupTargetId,
         setMockupTargetId,
         mockupState,
-        setMockupState
+        setMockupState,
+        mockupElements,
+        mockupHoveredElementId,
+        setMockupHoveredElementId,
+        mockupDesignId,
+        setMockupDesignId,
+        mockupPreviewPosition,
+        setMockupPreviewPosition,
+        mockupRealtimePreviewUrl,
+        setMockupRealtimePreviewUrl,
+        cancelMockupPreview
     } = useCanvasStore();
     const { expandSidebar, setSidebarExpanded, addPendingAttachment } = useAgentStore();
 
@@ -737,6 +725,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     const [isUiDragging, setIsUiDragging] = React.useState(false);
     const stageRef = useRef<any>(null);
     const [dragOverTargetId, setDragOverTargetId] = React.useState<string | null>(null);
+    const updateMockupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const realtimePreviewTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
     // ========== CUSTOM DRAG SYSTEM (Lovart.ai style) ==========
     // Use refs to avoid React re-renders during drag for smooth performance
@@ -806,25 +796,71 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         const newY = dragStateRef.current.startLayerPos.y + dy;
         updateLayer(dragStateRef.current.draggedLayerId, { x: newX, y: newY });
 
-        // 2. Mockup Feedback Logic
-        if (mockupTargetId) {
+        // 2. Mockup Feedback Logic - 检测悬停在哪个元素上
+        if (mockupTargetId && mockupElements.length > 0) {
             const targetLayer = layers.find(l => l.id === mockupTargetId)
-            if (targetLayer) {
-                // Check bounds using Canvas Coordinates
-                const inBounds =
+            const draggedLayer = layers.find(l => l.id === dragStateRef.current.draggedLayerId)
+            
+            if (targetLayer && draggedLayer) {
+                // 检查鼠标是否在目标图层内
+                const inTargetBounds =
                     canvasPos.x >= targetLayer.x &&
                     canvasPos.x <= targetLayer.x + (targetLayer.width || 0) &&
                     canvasPos.y >= targetLayer.y &&
                     canvasPos.y <= targetLayer.y + (targetLayer.height || 0)
 
-                if (inBounds) {
-                    if (dragOverTargetId !== mockupTargetId) setDragOverTargetId(mockupTargetId)
+                if (inTargetBounds) {
+                    // 计算相对于目标图层的位置
+                    const relX = (canvasPos.x - targetLayer.x) / (targetLayer.width || 1)
+                    const relY = (canvasPos.y - targetLayer.y) / (targetLayer.height || 1)
+                    
+                    // 检查悬停在哪个元素上
+                    let hoveredElement = null
+                    for (const element of mockupElements) {
+                        const box = element.boundingBox
+                        if (
+                            relX >= box.x &&
+                            relX <= box.x + box.width &&
+                            relY >= box.y &&
+                            relY <= box.y + box.height
+                        ) {
+                            hoveredElement = element
+                            break
+                        }
+                    }
+                    
+                    if (hoveredElement && hoveredElement.id !== mockupHoveredElementId) {
+                        setMockupHoveredElementId(hoveredElement.id)
+                    } else if (!hoveredElement && mockupHoveredElementId) {
+                        setMockupHoveredElementId(null)
+                    }
+                    
+                    // 3. 实时预览更新（防抖）
+                    if (realtimePreviewTimeoutRef.current) {
+                        clearTimeout(realtimePreviewTimeoutRef.current)
+                    }
+                    
+                    realtimePreviewTimeoutRef.current = setTimeout(() => {
+                        const { updateRealtimePreview } = useCanvasStore.getState()
+                        updateRealtimePreview(
+                            dragStateRef.current.draggedLayerId!,
+                            mockupTargetId,
+                            hoveredElement?.id
+                        ).catch((err: any) => {
+                            console.error('[Mockup] Realtime preview failed:', err)
+                        })
+                    }, 100) // 100ms 防抖，快速响应
                 } else {
-                    if (dragOverTargetId) setDragOverTargetId(null)
+                    if (mockupHoveredElementId) {
+                        setMockupHoveredElementId(null)
+                    }
+                    // 清除实时预览
+                    const { setMockupRealtimePreviewUrl } = useCanvasStore.getState()
+                    setMockupRealtimePreviewUrl(null)
                 }
             }
         }
-    }, [screenToCanvas, updateLayer, mockupTargetId, layers, dragOverTargetId]);
+    }, [screenToCanvas, updateLayer, mockupTargetId, layers, mockupElements, mockupHoveredElementId, setMockupHoveredElementId]);
 
 
 
@@ -834,7 +870,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
 
 
-    // Custom drag end
+    // Custom drag end - 拖拽即自动应用，支持再次调整
     const handleStageMouseUp = useCallback(() => {
         setIsUiDragging(false);
 
@@ -862,32 +898,61 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                             draggedCenter.y >= targetLayer.y &&
                             draggedCenter.y <= targetLayer.y + (targetLayer.height || 0)
                         ) {
-                            // Trigger Mockup Flow using new system
-                            console.log("Mockup Drop Detected!", draggedLayer.src)
-
-                            // Call the new applyMockup function
-                            const { applyMockup } = useCanvasStore.getState()
-                            applyMockup(draggedId, mockupTargetId).then(() => {
-                                console.log("Mockup applied successfully")
+                            console.log("Mockup Drop Detected! Applying perspective transform...")
+                            
+                            // 清除实时预览
+                            setMockupRealtimePreviewUrl(null)
+                            
+                            // 获取目标元素（整个图片）
+                            let targetElement = mockupElements.find(e => e.id === 'surface_1') || {
+                                id: 'surface_1',
+                                type: 'area' as const,
+                                name: '整个图片',
+                                boundingBox: { x: 0, y: 0, width: 1, height: 1 },
+                                confidence: 1.0
+                            }
+                            
+                            console.log(`[Mockup] Applying to: ${targetElement.name}`)
+                            
+                            // 🔧 关键修复：不再自动缩放和定位，保持用户拖放的位置和大小
+                            // 直接调用 AI 进行透视变形贴合
+                            
+                            // 延迟应用 Mockup（防抖）
+                            if (updateMockupTimeoutRef.current) {
+                                clearTimeout(updateMockupTimeoutRef.current)
+                            }
+                            
+                            updateMockupTimeoutRef.current = setTimeout(() => {
+                                const { applyMockup } = useCanvasStore.getState()
                                 
-                                // Inject into chat history for context awareness
-                                const { setChatHistory } = useAgentStore.getState();
-                                if (setChatHistory) {
-                                    setChatHistory((prev: any[]) => [
-                                        ...prev,
-                                        {
-                                            type: 'user',
-                                            content: `应用设计到产品图`
-                                        },
-                                        {
-                                            type: 'assistant',
-                                            content: 'Mockup 智能贴图完成！已自动应用透视变换、材质匹配和光影融合。'
+                                // 直接应用，不修改设计图层的位置和大小
+                                applyMockup(draggedId, mockupTargetId, targetElement.id)
+                                    .then(() => {
+                                        console.log('[Mockup] Perspective transform applied successfully')
+                                        
+                                        // 注入聊天历史
+                                        const { setChatHistory } = useAgentStore.getState();
+                                        if (setChatHistory) {
+                                            setChatHistory((prev: any[]) => [
+                                                ...prev,
+                                                {
+                                                    type: 'user',
+                                                    content: `应用设计到 ${targetElement.name}`
+                                                },
+                                                {
+                                                    type: 'assistant',
+                                                    content: 'Mockup 智能贴图完成！可以继续拖放其他设计图。点击 Rasterize 退出 Mockup 模式。'
+                                                }
+                                            ]);
                                         }
-                                    ]);
-                                }
-                            }).catch((err: any) => {
-                                console.error("Mockup Failed:", err)
-                            })
+                                    })
+                                    .catch((err: any) => {
+                                        console.error('[Mockup] Apply failed:', err)
+                                    })
+                            }, 300) // 300ms 防抖
+                        } else {
+                            // 拖出目标区域，清除实时预览
+                            setMockupRealtimePreviewUrl(null)
                         }
                     }
                 }
@@ -900,8 +965,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 startPointerPos: { x: 0, y: 0 }
             }
             setDragOverTargetId(null)
+            setMockupHoveredElementId(null)
         }
-    }, [mockupTargetId, layers, projectId]);
+    }, [mockupTargetId, layers, mockupHoveredElementId, mockupElements, setMockupHoveredElementId, setMockupRealtimePreviewUrl, updateLayer]);
 
     // ========== END CUSTOM DRAG SYSTEM ==========
 
@@ -1123,6 +1189,11 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                         const isSelected = selectedIds.includes(layer.id);
                         const isEditing = editingTextId === layer.id;
 
+                        // Debug: Log video layers
+                        if (layer.type === 'video') {
+                            console.log('[Canvas] Rendering video layer:', layer.id, layer.src)
+                        }
+
                         if (layer.type === 'rect') {
                             return <RectLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
                         }
@@ -1166,51 +1237,144 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                         return null;
                     })}
 
-                    {/* Mockup Mode Overlay - 只在图片区域显示 */}
+                    {/* 实时 Mockup 预览图层 */}
+                    {mockupState === 'mockup_mode' && mockupTargetId && useCanvasStore.getState().mockupRealtimePreviewUrl && (() => {
+                        const targetLayer = layers.find(l => l.id === mockupTargetId);
+                        if (!targetLayer) return null;
+
+                        return (
+                            <RealtimePreviewLayer
+                                key="realtime-preview"
+                                previewUrl={useCanvasStore.getState().mockupRealtimePreviewUrl!}
+                                targetLayer={targetLayer}
+                            />
+                        );
+                    })()}
+
+                    {/* Mockup Mode Overlay - 显示可贴合元素 */}
                     {mockupState === 'mockup_mode' && mockupTargetId && (() => {
                         const targetLayer = layers.find(l => l.id === mockupTargetId);
                         if (!targetLayer) return null;
 
-                        // Calculate target specific props
                         const tw = (targetLayer.width || 800) * (targetLayer.scaleX || 1);
                         const th = (targetLayer.height || 800) * (targetLayer.scaleY || 1);
 
                         return (
                             <Group x={targetLayer.x} y={targetLayer.y} listening={false}>
-                                {/* 蓝色半透明遮罩 - 只覆盖图片区域 */}
+                                {/* 整体半透明遮罩 - 覆盖整个图片 */}
                                 <Rect
+                                    x={0}
+                                    y={0}
                                     width={tw}
                                     height={th}
-                                    fill="rgba(100, 200, 255, 0.2)"
-                                    stroke="rgba(0, 180, 255, 1)"
-                                    strokeWidth={2}
-                                    cornerRadius={4}
+                                    fill="rgba(0, 0, 0, 0.5)"
+                                    listening={false}
                                 />
                                 
-                                {/* 中央提示文字 */}
-                                <Group x={tw / 2} y={th / 2}>
-                                    {/* 深色背景 */}
-                                    <Rect
-                                        x={-100}
-                                        y={-25}
-                                        width={200}
-                                        height={50}
-                                        fill="rgba(0, 0, 0, 0.75)"
-                                        cornerRadius={8}
-                                    />
-                                    {/* 提示文字 */}
-                                    <KonvaText
-                                        x={-100}
-                                        y={-10}
-                                        width={200}
-                                        text="将图片拖放到这里"
-                                        align="center"
-                                        fontSize={16}
-                                        fill="white"
-                                        fontStyle="bold"
-                                        listening={false}
-                                    />
-                                </Group>
+                                {/* 边框 */}
+                                <Rect
+                                    x={0}
+                                    y={0}
+                                    width={tw}
+                                    height={th}
+                                    stroke="rgba(204, 255, 0, 1)"
+                                    strokeWidth={3}
+                                    dash={[10, 5]}
+                                    cornerRadius={4}
+                                    listening={false}
+                                />
+                                
+                                {/* 渲染每个可贴合元素 */}
+                                {mockupElements.map((element) => {
+                                    const box = element.boundingBox
+                                    const ex = box.x * tw
+                                    const ey = box.y * th
+                                    const ew = box.width * tw
+                                    const eh = box.height * th
+                                    const isHovered = element.id === mockupHoveredElementId
+                                    
+                                    return (
+                                        <Group key={element.id}>
+                                            {/* 元素边框 - 悬停时显示红色高亮 */}
+                                            <Rect
+                                                x={ex}
+                                                y={ey}
+                                                width={ew}
+                                                height={eh}
+                                                stroke={isHovered ? 'rgba(255, 100, 100, 1)' : 'rgba(204, 255, 0, 0.6)'}
+                                                strokeWidth={isHovered ? 3 : 2}
+                                                dash={isHovered ? [] : [8, 4]}
+                                                cornerRadius={4}
+                                                listening={false}
+                                            />
+                                            
+                                            {/* 悬停时显示元素名称标签 */}
+                                            {isHovered && (
+                                                <Group x={ex} y={ey - 30}>
+                                                    <Rect
+                                                        width={element.name.length * 14 + 24}
+                                                        height={24}
+                                                        fill="rgba(255, 100, 100, 0.95)"
+                                                        cornerRadius={6}
+                                                        shadowColor="rgba(0, 0, 0, 0.3)"
+                                                        shadowBlur={8}
+                                                        shadowOffset={{ x: 0, y: 2 }}
+                                                    />
+                                                    <KonvaText
+                                                        x={12}
+                                                        y={6}
+                                                        text={element.name}
+                                                        fontSize={14}
+                                                        fill="white"
+                                                        fontStyle="bold"
+                                                        listening={false}
+                                                    />
+                                                </Group>
+                                            )}
+                                        </Group>
+                                    )
+                                })}
+                                
+                                {/* 中央提示文字 - 只在没有悬停元素时显示 */}
+                                {!mockupHoveredElementId && (
+                                    <Group x={tw / 2} y={th / 2}>
+                                        {/* 背景卡片 */}
+                                        <Rect
+                                            x={-120}
+                                            y={-35}
+                                            width={240}
+                                            height={70}
+                                            fill="rgba(0, 0, 0, 0.85)"
+                                            cornerRadius={12}
+                                            shadowColor="rgba(0, 0, 0, 0.5)"
+                                            shadowBlur={20}
+                                            shadowOffset={{ x: 0, y: 4 }}
+                                        />
+                                        
+                                        {/* 图标 */}
+                                        <Rect
+                                            x={-15}
+                                            y={-25}
+                                            width={30}
+                                            height={30}
+                                            fill="rgba(204, 255, 0, 0.2)"
+                                            cornerRadius={6}
+                                        />
+                                        
+                                        {/* 提示文字 */}
+                                        <KonvaText
+                                            x={-120}
+                                            y={10}
+                                            width={240}
+                                            text="将设计图拖放到这里"
+                                            align="center"
+                                            fontSize={16}
+                                            fill="white"
+                                            fontStyle="bold"
+                                            listening={false}
+                                        />
+                                    </Group>
+                                )}
                             </Group>
                         );
                     })()}
@@ -1263,7 +1427,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 )
             })()}
 
-            {/* Mockup Mode Label - 左上角标签 */}
+            {/* Mockup Mode Label - 左上角简洁标签（参考设计图） */}
             {mockupState === 'mockup_mode' && mockupTargetId && (() => {
                 const targetLayer = layers.find(l => l.id === mockupTargetId);
                 if (!targetLayer) return null;
@@ -1271,54 +1435,112 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 // 计算屏幕坐标
                 const screenX = targetLayer.x * zoom + stagePos.x;
                 const screenY = targetLayer.y * zoom + stagePos.y;
-                const screenW = (targetLayer.width || 800) * (targetLayer.scaleX || 1) * zoom;
-                const screenH = (targetLayer.height || 800) * (targetLayer.scaleY || 1) * zoom;
                 
                 return (
-                    <>
-                        {/* 左上角标签 */}
-                        <div 
-                            className="absolute z-[70] animate-in fade-in duration-200"
-                            style={{
-                                left: `${screenX}px`,
-                                top: `${screenY - 40}px`
-                            }}
-                        >
-                            <div className="flex items-center gap-2 bg-white rounded-lg shadow-md px-3 py-1.5 border border-gray-200">
-                                <svg className="w-4 h-4 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                                    <polyline points="7.5 4.21 12 6.81 16.5 4.21" />
-                                    <polyline points="7.5 19.79 7.5 14.6 3 12" />
-                                    <polyline points="21 12 16.5 14.6 16.5 19.79" />
-                                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                                    <line x1="12" y1="22.08" x2="12" y2="12" />
+                    <div 
+                        className="absolute z-[70] animate-in fade-in duration-200"
+                        style={{
+                            left: `${screenX}px`,
+                            top: `${screenY - 50}px`
+                        }}
+                    >
+                        <div className="flex items-center gap-3 bg-white rounded-2xl shadow-lg px-4 py-2.5 border border-gray-100">
+                            {/* Mock up 图标和文字 */}
+                            <div className="flex items-center gap-2">
+                                <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <path d="M15 4l3 3v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7l3-3" />
+                                    <path d="M9 4a3 3 0 0 0 6 0" />
                                 </svg>
-                                <span className="text-sm font-semibold text-gray-700">Mockup</span>
-                                <span className="text-xs text-gray-400">
-                                    {Math.round(targetLayer.width || 0)} × {Math.round(targetLayer.height || 0)}
-                                </span>
+                                <span className="text-sm font-medium text-gray-800">Mock up</span>
                             </div>
-                        </div>
-                        
-                        {/* 右上角退出按钮 */}
-                        <div 
-                            className="absolute z-[70] animate-in fade-in duration-200"
-                            style={{
-                                left: `${screenX + screenW - 80}px`,
-                                top: `${screenY - 40}px`
-                            }}
-                        >
-                            <button
+                            
+                            {/* 分隔线 */}
+                            <div className="w-px h-5 bg-gray-200"></div>
+                            
+                            {/* 栅格化按钮 */}
+                            <button 
                                 onClick={() => {
+                                    // 栅格化功能（将 Mockup 结果转为普通图层）
                                     setMockupState('idle')
                                     setMockupTargetId(null)
+                                    setMockupHoveredElementId(null)
                                 }}
-                                className="bg-white hover:bg-gray-50 text-gray-700 rounded-lg shadow-md px-3 py-1.5 text-sm font-medium transition-colors border border-gray-200"
+                                className="text-sm text-gray-600 hover:text-gray-900 transition-colors"
                             >
-                                退出
+                                栅格化
+                            </button>
+                            
+                            {/* 分隔线 */}
+                            <div className="w-px h-5 bg-gray-200"></div>
+                            
+                            {/* 尺寸 */}
+                            <span className="text-sm text-gray-500">
+                                {Math.round(targetLayer.width || 0)} × {Math.round(targetLayer.height || 0)}
+                            </span>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Mockup Applied State - 显示提示可以继续调整 */}
+            {mockupState === 'applied' && mockupDesignId && (() => {
+                const designLayer = layers.find(l => l.id === mockupDesignId);
+                const targetLayer = layers.find(l => l.id === mockupTargetId);
+                if (!designLayer || !targetLayer) return null;
+                
+                const screenX = targetLayer.x * zoom + stagePos.x;
+                const screenY = targetLayer.y * zoom + stagePos.y;
+                
+                return (
+                    <div 
+                        className="absolute z-[80] animate-in fade-in duration-200"
+                        style={{
+                            left: `${screenX}px`,
+                            top: `${screenY - 50}px`
+                        }}
+                    >
+                        <div className="flex items-center gap-3 bg-white rounded-2xl shadow-lg px-4 py-2.5 border border-gray-100">
+                            {/* 成功图标 */}
+                            <div className="flex items-center gap-2">
+                                <div className="w-5 h-5 rounded-full bg-green-500 flex items-center justify-center">
+                                    <svg className="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                                        <polyline points="20 6 9 17 4 12" />
+                                    </svg>
+                                </div>
+                                <span className="text-sm font-medium text-gray-800">已应用</span>
+                            </div>
+                            
+                            {/* 分隔线 */}
+                            <div className="w-px h-5 bg-gray-200"></div>
+                            
+                            {/* 取消按钮 - 恢复原始图像 */}
+                            <button 
+                                onClick={() => {
+                                    cancelMockupPreview()
+                                }}
+                                className="text-sm text-gray-600 hover:text-red-600 transition-colors"
+                            >
+                                取消
+                            </button>
+                            
+                            {/* 分隔线 */}
+                            <div className="w-px h-5 bg-gray-200"></div>
+                            
+                            {/* 栅格化按钮 */}
+                            <button 
+                                onClick={() => {
+                                    // 栅格化功能（确认应用，清除状态）
+                                    setMockupState('idle')
+                                    setMockupTargetId(null)
+                                    setMockupDesignId(null)
+                                    setMockupHoveredElementId(null)
+                                }}
+                                className="text-sm text-green-600 hover:text-green-700 transition-colors font-medium"
+                            >
+                                确认
                             </button>
                         </div>
-                    </>
+                    </div>
                 );
             })()}
 
@@ -1362,7 +1584,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
                 return (
                     !isUiDragging &&
-                    !isErasing && !isTextEditing && !isGenerativeFilling && (
+                    !isErasing && !isTextEditing && !isGenerativeFilling && !mockupState.includes('mockup') && (
                         <>
                             {/* Show LayerToolbar for multiple selections */}
                             {selectedIds.length > 1 ? (
@@ -1374,7 +1596,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                         !isQuickEditing && <TextToolbar x={centerScreenX} y={screenY} />
                                     ) : (
                                         <>
-                                            {/* Show ContextToolbar for single image layer */}
+                                            {/* Show ContextToolbar for single image layer (隐藏在 Mockup 模式) */}
                                             {!isQuickEditing && (
                                                 <ContextToolbar
                                                     x={centerScreenX}

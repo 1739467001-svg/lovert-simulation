@@ -13,10 +13,24 @@ export default function useImage(url: string, crossOrigin?: string): [HTMLImageE
         isMountedRef.current = true;
         retryCountRef.current = 0;
 
-        if (!url) {
+        // 检查 URL 是否有效
+        if (!url || url.trim() === '') {
+            console.warn('[useImage] Empty or invalid URL provided');
             setImage(undefined);
             setStatus('failed');
             return;
+        }
+
+        // 检查 URL 格式（支持相对路径和绝对路径）
+        if (!url.startsWith('/') && !url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('data:')) {
+            try {
+                new URL(url);
+            } catch (e) {
+                console.error('[useImage] Invalid URL format:', url);
+                setImage(undefined);
+                setStatus('failed');
+                return;
+            }
         }
 
         const loadImage = () => {
@@ -29,7 +43,7 @@ export default function useImage(url: string, crossOrigin?: string): [HTMLImageE
                 }
             };
 
-            const onError = () => {
+            const onError = (e: Event) => {
                 if (!isMountedRef.current) return;
 
                 // Retry logic for transient failures
@@ -38,7 +52,9 @@ export default function useImage(url: string, crossOrigin?: string): [HTMLImageE
                     console.warn(`[useImage] Retrying image load (${retryCountRef.current}/${maxRetries}): ${url}`);
                     setTimeout(loadImage, 500 * retryCountRef.current);
                 } else {
-                    console.error(`[useImage] Failed to load image after ${maxRetries} retries: ${url}`);
+                    console.error(`[useImage] Failed to load image after ${maxRetries} retries`);
+                    console.error(`[useImage] URL: ${url}`);
+                    console.error(`[useImage] Error:`, e);
                     setImage(undefined);
                     setStatus('failed');
                 }

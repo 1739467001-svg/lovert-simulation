@@ -1,6 +1,6 @@
 "use client"
 
-import { AgentType, AGENT_PERSONAS } from '@/lib/agent/personas'
+import { AgentType, AGENT_PERSONAS } from '@/lib/agent/personas-v3'
 import { Building2, Sparkles, Video, Palette, Users, Wand2 } from 'lucide-react'
 
 interface AgentAvatarProps {

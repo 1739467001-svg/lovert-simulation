@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { AgentType } from '../agent/personas'
+import { AgentType } from '../agent/personas-v3'
+import { getAgentGenerationModel } from '../agent/config'
 
 type AgentModeType = 'universal' | 'image' | 'video'
 
@@ -20,6 +21,7 @@ interface AgentState {
     selectedAgent: AgentType
     agentMode: AgentModeType
     selectedModel: string
+    autoModelSelection: boolean  // 自动模型选择开关
 
     // Mode toggles
     thinkingMode: boolean
@@ -37,6 +39,7 @@ interface AgentState {
     setSelectedAgent: (agent: AgentType) => void
     setAgentMode: (mode: AgentModeType) => void
     setSelectedModel: (model: string) => void
+    toggleAutoModelSelection: () => void
     toggleThinkingMode: () => void
     toggleFastMode: () => void
     toggleNetworkMode: () => void
@@ -56,10 +59,11 @@ interface AgentState {
     setChatHistory: (history: any[] | ((prev: any[]) => any[])) => void
 }
 
-export const useAgentStore = create<AgentState>((set) => ({
+export const useAgentStore = create<AgentState>((set, get) => ({
     selectedAgent: AgentType.COCO,
     agentMode: 'universal',
-    selectedModel: 'gemini-3-pro-image-preview',
+    selectedModel: 'gemini-3-pro-image-preview',  // 默认使用 Gemini 3 Pro Image
+    autoModelSelection: false,  // 默认关闭自动选择
 
     thinkingMode: false,
     fastMode: false,
@@ -71,9 +75,18 @@ export const useAgentStore = create<AgentState>((set) => ({
     showModelPreference: false,
     expandSidebar: true, // Default expanded
 
-    setSelectedAgent: (agent) => set({ selectedAgent: agent }),
+    setSelectedAgent: (agent) => {
+        // 当切换 agent 时，自动更新为该 agent 配置的默认模型
+        const defaultModel = getAgentGenerationModel(agent)
+        set({ 
+            selectedAgent: agent,
+            selectedModel: defaultModel
+        })
+        console.log(`[AgentStore] Switched to ${agent} agent with model ${defaultModel}`)
+    },
     setAgentMode: (mode) => set({ agentMode: mode }),
     setSelectedModel: (model) => set({ selectedModel: model }),
+    toggleAutoModelSelection: () => set((state) => ({ autoModelSelection: !state.autoModelSelection })),
     toggleThinkingMode: () => set((state) => ({ thinkingMode: !state.thinkingMode })),
     toggleFastMode: () => set((state) => ({ fastMode: !state.fastMode })),
     toggleNetworkMode: () => set((state) => ({ networkMode: !state.networkMode })),

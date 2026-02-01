@@ -46,7 +46,7 @@ export class AlibabaProvider implements ModelProvider {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max',
+                model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max-0201',  // 最新版本
                 input: {
                     messages: [
                         {
@@ -87,7 +87,7 @@ export class AlibabaProvider implements ModelProvider {
 
         return {
             imageUrl,
-            model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max',
+            model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max-0201',
             provider: 'Alibaba Cloud',
             generationTime: Date.now() - startTime,
             revisedPrompt: result.output?.results?.[0]?.revised_prompt || prompt
@@ -106,7 +106,7 @@ export class AlibabaProvider implements ModelProvider {
                 'X-DashScope-Async': 'enable'
             },
             body: JSON.stringify({
-                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v1',
+                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v2',  // 最新版本
                 input: {
                     prompt: prompt
                 },
@@ -130,7 +130,7 @@ export class AlibabaProvider implements ModelProvider {
             const imageUrl = await this.pollTaskResult(result.output.task_id)
             return {
                 imageUrl,
-                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v1',
+                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v2',
                 provider: 'Alibaba Cloud',
                 generationTime: Date.now() - startTime,
                 revisedPrompt: prompt
@@ -140,7 +140,7 @@ export class AlibabaProvider implements ModelProvider {
         if (result.output?.results?.[0]?.url) {
             return {
                 imageUrl: result.output.results[0].url,
-                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v1',
+                model: process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v2',
                 provider: 'Alibaba Cloud',
                 generationTime: Date.now() - startTime,
                 revisedPrompt: prompt
@@ -348,7 +348,7 @@ export class AlibabaProvider implements ModelProvider {
                 // Note: NOT using X-DashScope-Async header - sync mode
             },
             body: JSON.stringify({
-                model: process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max',
+                model: process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201',  // 最新版本
                 input: {
                     messages: [
                         {
@@ -499,7 +499,7 @@ export class AlibabaProvider implements ModelProvider {
         const finalMaskImageUrl = options.maskImageUrl ? await this.ensurePublicUrl(options.maskImageUrl) : undefined;
 
         const body: any = {
-            model: process.env.ALIBABA_MODEL_EDIT_WANX || 'wanx2.1-imageedit',
+            model: process.env.ALIBABA_MODEL_EDIT_WANX || 'wanx-v2.1-imageedit',  // 最新版本
             input: {
                 function: options.function,
                 prompt: options.prompt,

@@ -4,6 +4,7 @@ import { OpenAIProvider } from './openai'
 import { AlibabaProvider } from './alibaba'
 import { OpenAICompatibleProvider } from './openai-compatible'
 import { VolcengineProvider } from './volcengine'
+import { GoogleGeminiProvider } from './google-gemini'
 
 export class ModelRouter {
     private providers: Map<string, any> = new Map()
@@ -19,7 +20,13 @@ export class ModelRouter {
         if (process.env.ALIBABA_CLOUD_ACCESS_KEY_ID) {
             this.providers.set('alibaba', new AlibabaProvider())
         }
-        // Newcoin (OpenAI Compatible) provider
+        
+        // Google Gemini (Nano Banana Pro) - 优先使用
+        if (process.env.GOOGLE_GEMINI_API_KEY) {
+            this.providers.set('google-gemini', new GoogleGeminiProvider())
+        }
+        
+        // Newcoin (OpenAI Compatible) provider - 备用
         if (process.env.NEWCOIN_API_KEY) {
             this.providers.set('newcoin', new OpenAICompatibleProvider({
                 baseUrl: process.env.NEWCOIN_API_URL || 'https://api.newcoin.tech',
@@ -28,6 +35,7 @@ export class ModelRouter {
                 providerName: 'Newcoin (Gemini)'
             }))
         }
+        
         this.providers.set('dashscope', new OpenAICompatibleProvider({
             baseUrl: process.env.DASHSCOPE_API_URL ? `${process.env.DASHSCOPE_API_URL}/compatible-mode` : 'https://dashscope.aliyuncs.com/compatible-mode',
             apiKey: process.env.DASHSCOPE_API_KEY || '',
@@ -43,12 +51,18 @@ export class ModelRouter {
 
     async generate(
         prompt: string,
-        modelType: ModelType = ModelType.NEWCOIN_GEMINI,
+        modelType: ModelType = ModelType.NEWCOIN_GEMINI,  // 默认使用 Nano Banana Pro
         options: GenerationOptions = {}
     ): Promise<GenerationResult> {
 
         console.log(`[ModelRouter] Generating with model: ${modelType}`)
         console.log(`[ModelRouter] Prompt: ${prompt}`)
+
+        // 如果 Newcoin 不可用，自动降级到其他可用模型
+        if (modelType === ModelType.NEWCOIN_GEMINI && !this.providers.has('newcoin')) {
+            console.warn('[ModelRouter] Newcoin not available, falling back to Alibaba Tongyi')
+            modelType = ModelType.ALIBABA_TONGYI
+        }
 
         // Route to appropriate provider
         switch (modelType) {
@@ -78,10 +92,17 @@ export class ModelRouter {
                 return await this.providers.get('alibaba').generate(prompt, alibabaOptions)
 
             case ModelType.NEWCOIN_GEMINI:
-                if (!this.providers.has('newcoin')) {
-                    throw new Error('Newcoin API key not configured. Please add NEWCOIN_API_KEY to .env.local')
+                // 优先使用 Google Gemini 原生 API
+                if (this.providers.has('google-gemini')) {
+                    console.log('[ModelRouter] Using Google Gemini (Nano Banana Pro)')
+                    return await this.providers.get('google-gemini').generate(prompt, options)
                 }
-                return await this.providers.get('newcoin').generate(prompt, options)
+                // 降级到 Newcoin
+                if (this.providers.has('newcoin')) {
+                    console.log('[ModelRouter] Falling back to Newcoin API')
+                    return await this.providers.get('newcoin').generate(prompt, options)
+                }
+                throw new Error('Google Gemini API key not configured. Please add GOOGLE_GEMINI_API_KEY to .env.local')
 
             case ModelType.VOLCENGINE_DOUBAO:
                 if (!this.providers.has('volcengine')) {
@@ -126,7 +147,7 @@ export class ModelRouter {
         if (this.providers.has('alibaba')) {
             available.push(ModelType.ALIBABA_TONGYI, ModelType.ALIBABA_QWEN_MAX)
         }
-        if (this.providers.has('newcoin')) {
+        if (this.providers.has('google-gemini') || this.providers.has('newcoin')) {
             available.push(ModelType.NEWCOIN_GEMINI)
         }
         if (this.providers.has('volcengine')) {
