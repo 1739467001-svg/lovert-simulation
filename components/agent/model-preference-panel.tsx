@@ -14,7 +14,7 @@ interface ModelOption {
 
 const MODEL_OPTIONS: ModelOption[] = [
     // Image Models (Gemini Preferred)
-    { id: 'gemini-3-pro-image-preview', name: 'Gemini 3 Pro Image', description: 'Google Gemini 3 Pro - 高质量图像生成', speed: '15s', category: 'image' },
+    { id: 'gemini-2.5-flash-image', name: 'Gemini 3 Pro Image', description: 'Google Gemini 3 Pro - 高质量图像生成', speed: '15s', category: 'image' },
     { id: 'alibaba-qwen-max', name: 'Qwen Image Max', description: 'Alibaba\'s most professional design model.', speed: '10s', category: 'image' },
     { id: 'volcengine-doubao', name: 'Doubao Seedream 5.0', description: 'Doubao-Seedream 5.0 最新版 - 火山引擎绘图', speed: '15s', category: 'image' },
     { id: 'kling-image-o1', name: 'Kling Omni-Image', description: '可灵 Omni-Image (O1) - 多模态智能生成', speed: '25s', category: 'image' },

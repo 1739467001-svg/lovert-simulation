@@ -49,7 +49,7 @@ Style: Commercial photography, professional product shot`,
         
         negativePrompt: 'watermark, text, logo, distorted, blurry, low quality, amateur, cluttered background, poor lighting',
         
-        preferredModel: 'gemini-3-pro-image-preview',
+        preferredModel: 'gemini-2.5-flash-image',
         outputType: 'image',
         aspectRatio: '1:1',
         stylePreset: 'product-photography',
@@ -80,7 +80,7 @@ Style: Professional branding, corporate identity, modern logo design`,
         
         negativePrompt: 'watermark, text overlay, cluttered, amateur, pixelated, low quality, distorted',
         
-        preferredModel: 'gemini-3-pro-image-preview',
+        preferredModel: 'gemini-2.5-flash-image',
         outputType: 'image',
         aspectRatio: '1:1',
         stylePreset: 'logo-design',
@@ -112,7 +112,7 @@ Style: Commercial advertising, promotional design, marketing campaign`,
         
         negativePrompt: 'watermark, cluttered, amateur, poor typography, illegible text, low quality, distorted',
         
-        preferredModel: 'gemini-3-pro-image-preview',
+        preferredModel: 'gemini-2.5-flash-image',
         outputType: 'image',
         aspectRatio: '9:16',
         stylePreset: 'poster-design',
@@ -143,7 +143,7 @@ Style: Social media design, digital content, modern aesthetics`,
         
         negativePrompt: 'watermark, cluttered, amateur, poor composition, low quality, outdated style',
         
-        preferredModel: 'gemini-3-pro-image-preview',
+        preferredModel: 'gemini-2.5-flash-image',
         outputType: 'image',
         aspectRatio: '9:16',
         stylePreset: 'social-media',

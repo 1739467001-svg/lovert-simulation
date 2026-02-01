@@ -49,6 +49,12 @@ export interface GenerationResult {
     duration?: number // 实际生成的视频时长
     ratio?: string // 实际生成的视频宽高比
     resolution?: string // 实际生成的视频分辨率
+    
+    // Gemini 3 Thought Signature（用于对话式编辑）
+    metadata?: {
+        thoughtSignature?: string // 用于多轮对话编辑的签名
+        [key: string]: any
+    }
 }
 
 export enum ModelType {
@@ -58,7 +64,7 @@ export enum ModelType {
     GOOGLE_IMAGEN = 'google-imagen',
     ALIBABA_TONGYI = 'alibaba-tongyi',
     ALIBABA_QWEN_MAX = 'alibaba-qwen-max',
-    NEWCOIN_GEMINI = 'gemini-3-pro-image-preview',  // 更新为最新模型
+    NEWCOIN_GEMINI = 'gemini-3-pro-image-preview',  // Gemini 3 Pro Image (Nano Banana Pro)
     VOLCENGINE_DOUBAO = 'volcengine-doubao',
     VOLCENGINE_DOUBAO_VIDEO = 'volcengine-doubao-video',
     VOLCENGINE_DOUBAO_3D = 'volcengine-doubao-3d'
@@ -115,9 +121,9 @@ export const MODEL_CONFIG = {
         estimatedTime: '10-20s'
     },
     [ModelType.NEWCOIN_GEMINI]: {
-        displayName: 'Gemini 2.0 Flash Image',
+        displayName: 'Gemini 3 Pro Image',
         provider: 'Google Gemini',
-        description: 'Gemini 2.0 最新实验版 - 最强性能，支持高级推理',
+        description: 'Nano Banana Pro - 最高质量图像生成，支持4K，先进推理能力',
         maxWidth: 4096,
         maxHeight: 4096,
         estimatedTime: '15-30s'

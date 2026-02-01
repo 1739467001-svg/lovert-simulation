@@ -44,7 +44,7 @@ model GeneratedFile {
   duration    Int?     // For videos/audio (in seconds)
   thumbnail   String?  // Thumbnail URL for videos/3d
   prompt      String?  // The prompt used to generate this file
-  model       String?  // Model used (e.g., 'gemini-3-pro-image-preview')
+  model       String?  // Model used (e.g., 'gemini-2.5-flash-image')
   agent       String?  // Agent that generated it (e.g., 'lumen')
   metadata    String?  // JSON string for additional info
   createdAt   DateTime @default(now())

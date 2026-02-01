@@ -62,7 +62,7 @@ interface AgentState {
 export const useAgentStore = create<AgentState>((set, get) => ({
     selectedAgent: AgentType.COCO,
     agentMode: 'universal',
-    selectedModel: 'gemini-3-pro-image-preview',  // 默认使用 Gemini 3 Pro Image
+    selectedModel: 'gemini-2.5-flash-image',  // 默认使用 Gemini 3 Pro Image
     autoModelSelection: false,  // 默认关闭自动选择
 
     thinkingMode: false,

@@ -779,36 +779,36 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 onDragLeave={handleDragLeave}
                                 onDrop={handleDrop}
                             >
-                                {/* Uploaded Images Preview (File Chips) */}
+                                {/* Uploaded Images Preview (Inline Pills) */}
                                 {uploadedImages.length > 0 && (
-                                    <div className="flex flex-wrap gap-2 px-4 pt-4 pb-2">
+                                    <div className="px-4 pt-3 pb-1">
                                         {uploadedImages.map((img) => (
-                                            <div
+                                            <span
                                                 key={img.id}
-                                                className="group relative flex items-center gap-2 bg-white rounded-md pr-2 overflow-hidden h-8 animate-in fade-in zoom-in duration-200 border border-gray-200 shadow-sm"
+                                                className="inline-flex items-center gap-1 bg-gray-100 rounded px-1.5 py-0.5 mr-1.5 mb-1.5 align-middle animate-in fade-in zoom-in duration-200"
                                             >
                                                 {/* Thumbnail */}
-                                                <div className="w-8 h-full shrink-0 border-r border-gray-100">
+                                                <span className="w-4 h-4 rounded-sm overflow-hidden inline-block">
                                                     <img
                                                         src={img.preview}
                                                         alt={img.file.name}
                                                         className="w-full h-full object-cover"
                                                     />
-                                                </div>
+                                                </span>
 
                                                 {/* Filename */}
-                                                <span className="text-xs text-gray-600 max-w-[120px] truncate leading-none font-medium">
+                                                <span className="text-xs text-gray-700 max-w-[80px] truncate leading-none font-medium">
                                                     {img.file.name}
                                                 </span>
 
                                                 {/* Remove Button */}
                                                 <button
                                                     onClick={() => removeImage(img.id)}
-                                                    className="w-4 h-4 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors ml-0.5"
+                                                    className="w-3 h-3 flex items-center justify-center text-gray-500 hover:text-red-600 transition-colors"
                                                 >
-                                                    <X className="w-3 h-3" />
+                                                    <X className="w-2.5 h-2.5" />
                                                 </button>
-                                            </div>
+                                            </span>
                                         ))}
                                     </div>
                                 )}
@@ -856,7 +856,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                             : (uploadedImages.length > 0 ? "描述您希望 AI 如何分析这些图片..." : "请输入你的设计需求，可粘贴图片")
                                     }
                                     autoFocus={false}
-                                    className={`w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 resize-none px-4 pb-12 text-sm text-gray-900 min-h-[52px] placeholder:text-[#CCCCCC] ${uploadedImages.length > 0 ? 'pt-2' : 'pt-3'} ${isProcessing ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                    className={`w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 resize-none px-4 pb-12 text-sm text-gray-900 min-h-[52px] placeholder:text-[#CCCCCC] ${uploadedImages.length > 0 ? 'pt-1' : 'pt-3'} ${isProcessing ? 'opacity-60 cursor-not-allowed' : ''}`}
                                 />
 
                                 {/* Hidden file input */}

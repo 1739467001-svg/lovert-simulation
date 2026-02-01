@@ -1169,9 +1169,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             setStagePos(newPos);
         } else {
             // Pan the canvas
-            const newX = stagePos.x - e.evt.deltaX;
-            const newY = stagePos.y - e.evt.deltaY;
-            setStagePos({ x: newX, y: newY });
+        const newX = stagePos.x - e.evt.deltaX;
+        const newY = stagePos.y - e.evt.deltaY;
+        setStagePos({ x: newX, y: newY });
         }
     }, [stagePos, setStagePos, setZoom, zoom]);
 

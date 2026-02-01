@@ -5,6 +5,8 @@ import { AgentType } from '@/lib/agent/personas-v3'
 import { AgentAvatar } from './agent-avatar'
 import { Lightbulb, Loader2, Download } from 'lucide-react'
 import { CollapsibleStep, ImageGallery, FeatureList, ModelTag } from './collapsible-step'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 // Types for streaming messages
 export interface StreamStep {
@@ -53,29 +55,28 @@ export function MessageBubble({
             <div className="flex flex-row-reverse mb-4">
                 <div className="max-w-[90%]">
                     <div className="p-4 rounded-[20px] bg-[#F7F7F7] text-[#333333] text-sm leading-relaxed shadow-sm">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1">
-                            {/* User uploaded images as "Pills" */}
-                            {images && images.length > 0 && (
-                                <>
-                                    {images.map((img, idx) => (
-                                        <div
-                                            key={idx}
-                                            className="inline-flex items-center gap-2 bg-white border border-gray-200 rounded-lg pl-1.5 pr-2.5 py-1.5 shadow-sm shrink-0"
-                                        >
-                                            <div className="w-8 h-6 rounded-[4px] overflow-hidden border border-gray-100 flex-shrink-0">
-                                                <img
-                                                    src={img}
-                                                    alt="preview"
-                                                    className="w-full h-full object-cover"
-                                                />
-                                            </div>
-                                            <span className="text-[13px] font-medium text-gray-600">image</span>
-                                        </div>
-                                    ))}
-                                </>
-                            )}
-                            <span>{content}</span>
-                        </div>
+                        {/* User uploaded images as "Pills" - 显示在前面，与文本在同一行 */}
+                        {images && images.length > 0 && (
+                            <>
+                                {images.map((img, idx) => (
+                                    <span
+                                        key={idx}
+                                        className="inline-flex items-center gap-1 bg-white border border-gray-200 rounded px-1.5 py-0.5 shadow-sm mr-1.5 align-middle"
+                                    >
+                                        <span className="w-4 h-4 rounded-sm overflow-hidden border border-gray-100 inline-block">
+                                            <img
+                                                src={img}
+                                                alt="preview"
+                                                className="w-full h-full object-cover"
+                                            />
+                                        </span>
+                                        <span className="text-xs font-medium text-gray-600">image</span>
+                                    </span>
+                                ))}
+                            </>
+                        )}
+                        {/* 文本内容 - 紧跟在图片后面 */}
+                        {content && <span>{content}</span>}
                     </div>
                 </div>
             </div>
@@ -109,8 +110,10 @@ export function MessageBubble({
 
                 {/* Text Message */}
                 {type === 'text' && (
-                    <div className="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">
-                        {content}
+                    <div className="text-gray-700 text-sm leading-relaxed prose prose-sm max-w-none">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                            {content || ''}
+                        </ReactMarkdown>
                         {isThinking && (
                             <div className="flex items-center gap-2 mt-2 text-gray-400 text-xs font-medium">
                                 <div className="w-1 h-1 rounded-full bg-blue-500 animate-pulse" />
@@ -124,8 +127,10 @@ export function MessageBubble({
 
                 {/* Reasoning Message */}
                 {type === 'reasoning' && (
-                    <div className="text-sm text-gray-600 leading-relaxed">
-                        {content}
+                    <div className="text-sm text-gray-600 leading-relaxed prose prose-sm max-w-none">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                            {content || ''}
+                        </ReactMarkdown>
                     </div>
                 )}
 
@@ -178,8 +183,10 @@ export function MessageBubble({
                             </div>
                         </div>
                         {content && (
-                            <div className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed px-1">
-                                {content}
+                            <div className="text-sm text-gray-700 leading-relaxed px-1 prose prose-sm max-w-none">
+                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                    {content}
+                                </ReactMarkdown>
                             </div>
                         )}
                     </div>
@@ -211,8 +218,10 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
     switch (step.step) {
         case 'thinking':
             return (
-                <div className="text-sm text-gray-700 leading-relaxed">
-                    {step.content}
+                <div className="text-sm text-gray-700 leading-relaxed prose prose-sm max-w-none">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {step.content || ''}
+                    </ReactMarkdown>
                     {step.isLoading && (
                         <span className="inline-flex items-center gap-1 ml-2 text-blue-500">
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -223,8 +232,10 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
 
         case 'understanding':
             return (
-                <div className="text-sm text-gray-700 leading-relaxed">
-                    {step.content}
+                <div className="text-sm text-gray-700 leading-relaxed prose prose-sm max-w-none">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {step.content || ''}
+                    </ReactMarkdown>
                 </div>
             )
 
@@ -340,8 +351,10 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                     )}
 
                     {step.content && (
-                        <div className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
-                            {step.content}
+                        <div className="text-sm text-gray-700 leading-relaxed prose prose-sm max-w-none">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                {step.content}
+                            </ReactMarkdown>
                         </div>
                     )}
 

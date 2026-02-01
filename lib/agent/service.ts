@@ -109,7 +109,7 @@ export class AgentService {
                 },
                 body: JSON.stringify({
                     prompt: prompt,
-                    model: modelType || 'gemini-3-pro-image-preview',
+                    model: modelType || 'gemini-2.5-flash-image',
                     agentType: agentType,
                     width: agentType === AgentType.POSTER ? 768 : 1024,
                     height: agentType === AgentType.POSTER ? 1024 : 1024,

@@ -21,7 +21,7 @@ export class ModelRouter {
             this.providers.set('alibaba', new AlibabaProvider())
         }
         
-        // Google Gemini (Nano Banana Pro) - 优先使用
+        // Google Gemini 3 Pro Image (Nano Banana Pro) - 优先使用
         if (process.env.GOOGLE_GEMINI_API_KEY) {
             this.providers.set('google-gemini', new GoogleGeminiProvider())
         }
@@ -31,8 +31,8 @@ export class ModelRouter {
             this.providers.set('newcoin', new OpenAICompatibleProvider({
                 baseUrl: process.env.NEWCOIN_API_URL || 'https://api.newcoin.tech',
                 apiKey: process.env.NEWCOIN_API_KEY,
-                modelId: process.env.NEWCOIN_MODEL_ID || 'gemini-1.5-flash',
-                providerName: 'Newcoin (Gemini)'
+                modelId: process.env.NEWCOIN_MODEL_ID || 'gemini-3-pro-image-preview',
+                providerName: 'Newcoin (Gemini 3)'
             }))
         }
         
@@ -51,7 +51,7 @@ export class ModelRouter {
 
     async generate(
         prompt: string,
-        modelType: ModelType = ModelType.NEWCOIN_GEMINI,  // 默认使用 Nano Banana Pro
+        modelType: ModelType = ModelType.NEWCOIN_GEMINI,  // 默认使用 Gemini 3 Pro Image (Nano Banana Pro)
         options: GenerationOptions = {}
     ): Promise<GenerationResult> {
 
@@ -92,9 +92,9 @@ export class ModelRouter {
                 return await this.providers.get('alibaba').generate(prompt, alibabaOptions)
 
             case ModelType.NEWCOIN_GEMINI:
-                // 优先使用 Google Gemini 原生 API
+                // 优先使用 Google Gemini 3 Pro Image 原生 API
                 if (this.providers.has('google-gemini')) {
-                    console.log('[ModelRouter] Using Google Gemini (Nano Banana Pro)')
+                    console.log('[ModelRouter] Using Google Gemini 3 Pro Image (Nano Banana Pro)')
                     return await this.providers.get('google-gemini').generate(prompt, options)
                 }
                 // 降级到 Newcoin

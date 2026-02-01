@@ -399,7 +399,7 @@ If the user's request is a follow-up ("再设计一张", "再加两个"), you MU
                 await new Promise(r => setTimeout(r, 300))
 
                 // Step 7: Generating - Show model tag and start generation
-                const modelDisplayName = modelId === 'gemini-3-pro-image-preview' ? 'Gemini 3 Pro Image' :
+                const modelDisplayName = modelId === 'gemini-2.5-flash-image' ? 'Gemini 3 Pro Image' :
                     modelId === 'alibaba-qwen-max' ? 'Qwen Image Max' :
                         modelId || 'Nano Banana Pro'
 
@@ -464,7 +464,7 @@ If the user's request is a follow-up ("再设计一张", "再加两个"), you MU
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 prompt: assetPrompt,
-                                model: modelId || 'gemini-3-pro-image-preview',
+                                model: modelId || 'gemini-2.5-flash-image',
                                 agentType: analysis.agent,
                                 projectId,
                                 width: 1024,
@@ -543,7 +543,7 @@ If the user's request is a follow-up ("再设计一张", "再加两个"), you MU
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             prompt: finalPrompt,
-                            model: modelId || 'gemini-3-pro-image-preview',
+                            model: modelId || 'gemini-2.5-flash-image',
                             agentType: analysis.agent,
                             projectId,
                             referenceImages: hasImages ? images.slice(0, 3) : undefined

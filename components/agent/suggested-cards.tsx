@@ -74,7 +74,7 @@ export function SuggestedCards({ onCardClick }: SuggestedCardsProps) {
                     </div>
                     <span className="text-[13px] text-gray-700 group-hover:text-gray-900 font-medium">
                         {card.title}
-                    </span>
+                            </span>
                 </button>
             ))}
         </div>

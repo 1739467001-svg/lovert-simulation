@@ -2,7 +2,7 @@
 async function testApi() {
     const baseUrl = process.env.NEWCOIN_API_URL || 'https://api.newcoin.tech';
     const apiKey = process.env.NEWCOIN_API_KEY;
-    const modelId = process.env.NEWCOIN_MODEL_ID || 'gemini-3-pro-image-preview';
+    const modelId = process.env.NEWCOIN_MODEL_ID || 'gemini-2.5-flash-image';
     const testImageUrl = 'https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png';
 
     const endpoints = [
