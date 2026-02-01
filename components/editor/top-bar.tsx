@@ -24,6 +24,7 @@ import {
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCanvasStore } from "@/lib/store/canvas-store"
+import { useAgentStore } from "@/lib/store/agent-store"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -37,6 +38,7 @@ import {
 export function TopBar() {
     const router = useRouter()
     const { zoom, setZoom, duplicateLayer, selectedIds, addLayer, projectId } = useCanvasStore()
+    const { expandSidebar, setSidebarExpanded } = useAgentStore()
     const fileInputRef = useRef<HTMLInputElement>(null)
     const [projectName, setProjectName] = useState("Untitled")
     const [isEditing, setIsEditing] = useState(false)
@@ -256,7 +258,50 @@ export function TopBar() {
                 )}
             </div>
 
-            {/* Right - Removed as per design requirement (Zoom/AI are separate) */}
+            {/* Right - Zoom Controls + AI Button */}
+            <div 
+                className="flex items-center gap-3 transition-all duration-300"
+                style={{ 
+                    marginRight: expandSidebar ? '416px' : '0px' 
+                }}
+            >
+                {/* Zoom Controls - Always visible */}
+                <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-2 py-1.5 shadow-sm">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                        onClick={() => setZoom(Math.max(0.1, zoom / 1.2))}
+                    >
+                        <span className="text-base font-medium">−</span>
+                    </Button>
+                    <span className="text-xs font-medium text-gray-700 min-w-[45px] text-center">
+                        {Math.round(zoom * 100)}%
+                    </span>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                        onClick={() => setZoom(Math.min(5, zoom * 1.2))}
+                    >
+                        <span className="text-base font-medium">+</span>
+                    </Button>
+                </div>
+
+                {/* AI Toggle Button - Only visible when sidebar is closed */}
+                {!expandSidebar && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-9 w-9 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
+                        onClick={() => setSidebarExpanded(true)}
+                    >
+                        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
+                        </svg>
+                    </Button>
+                )}
+            </div>
         </header>
     )
 }

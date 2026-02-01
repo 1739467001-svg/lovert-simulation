@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { AGENT_PERSONAS } from '@/lib/agent/personas-v3'
+import { detectSkill, generateSkillPrompt, LOVART_SKILLS } from '@/lib/skills/skill-definitions'
 
 /**
  * Streaming Chat API with SSE (Server-Sent Events)
@@ -176,6 +177,38 @@ export async function POST(request: NextRequest) {
                 }
                 // ========== 自动模型选择结束 ==========
 
+                // ========== Skill 检测 ==========
+                const detectedSkill = detectSkill(effectiveMessage)
+                let skillUsed = false
+                
+                if (detectedSkill) {
+                    console.log(`[Skills] Detected skill: ${detectedSkill.name}`)
+                    
+                    // 显示 Skill 识别结果
+                    controller.enqueue(sendEvent('step', {
+                        step: 'thinking',
+                        title: `识别到专业技能：${detectedSkill.name}`,
+                        content: `${detectedSkill.icon} 我会使用【${detectedSkill.name}】技能为您创建${detectedSkill.category}。`
+                    }))
+                    
+                    // 保存 Skill 识别消息
+                    await prisma.message.create({
+                        data: {
+                            projectId,
+                            role: 'agent',
+                            content: `我会使用【${detectedSkill.name}】技能为您创建${detectedSkill.category}。`,
+                            type: 'text',
+                            metadata: JSON.stringify({ 
+                                agent: 'lumen',
+                                skillDetected: detectedSkill.id,
+                                skillName: detectedSkill.name
+                            })
+                        }
+                    })
+                    
+                    skillUsed = true
+                }
+                
                 // ========== 快速模式（默认）：跳过多智能体分析，直接生成 ==========
                 // 只有开启思考模式时才进行深度分析
                 if (!thinkingMode) {
@@ -183,7 +216,7 @@ export async function POST(request: NextRequest) {
                     if (hasImages && images && images.length > 0) {
                         controller.enqueue(sendEvent('step', {
                             step: 'thinking',
-                            title: '分析图片',
+                            title: skillUsed && detectedSkill ? '分析产品图片' : '分析图片',
                             content: `正在分析您上传的 ${images.length} 张图片...`
                         }))
 
@@ -201,10 +234,29 @@ export async function POST(request: NextRequest) {
                                 })
                             }
                             
-                            // 添加分析提示
-                            visionContent.push({
-                                type: 'text',
-                                text: `请详细分析这${images.length}张图片的设计风格、色彩、构图、元素等特点。用户需求："${effectiveMessage}"
+                            // 根据是否使用 Skill 调整分析提示
+                            const analysisPrompt = skillUsed && detectedSkill
+                                ? `我正在使用【${detectedSkill.name}】技能。用户需求："${effectiveMessage}"
+
+请详细分析这${images.length}张图片，并按以下格式输出：
+
+【图片分析】
+产品特征: [详细描述产品的外观、材质、风格等]
+颜色: [主要颜色和配色方案]
+材质: [材质特点]
+
+【${detectedSkill.category}方案建议】
+根据【${detectedSkill.name}】的专业要求，我建议：
+1. [建议1]
+2. [建议2]
+3. [建议3]
+
+【需要确认的信息】
+为了创建最佳的${detectedSkill.category}，请告诉我：
+1. [问题1]
+2. [问题2]
+3. [问题3]`
+                                : `请详细分析这${images.length}张图片的设计风格、色彩、构图、元素等特点。用户需求："${effectiveMessage}"
 
 请按以下格式输出：
 
@@ -221,6 +273,10 @@ export async function POST(request: NextRequest) {
 
 【设计元素】
 [关键元素及其作用]`
+                            
+                            visionContent.push({
+                                type: 'text',
+                                text: analysisPrompt
                             })
 
                             const analysisResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
@@ -237,7 +293,7 @@ export async function POST(request: NextRequest) {
                                             content: visionContent
                                         }
                                     ],
-                                    max_tokens: 800
+                                    max_tokens: 1000
                                 })
                             })
 
@@ -249,7 +305,7 @@ export async function POST(request: NextRequest) {
                                     // 显示图片分析结果
                                     controller.enqueue(sendEvent('step', {
                                         step: 'understanding',
-                                        title: '图片分析完成',
+                                        title: skillUsed && detectedSkill ? `${detectedSkill.icon} 专业分析` : '图片分析完成',
                                         content: analysisContent
                                     }))
 
@@ -263,10 +319,25 @@ export async function POST(request: NextRequest) {
                                             metadata: JSON.stringify({ 
                                                 agent: 'lumen',
                                                 analysisType: 'image_analysis',
-                                                imageCount: images.length
+                                                imageCount: images.length,
+                                                skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null
                                             })
                                         }
                                     })
+                                    
+                                    // 如果分析中包含"需要确认"或"请告诉我"等关键词，暂停生成，等待用户回复
+                                    if (analysisContent.includes('需要确认') || analysisContent.includes('请告诉我') || analysisContent.includes('请提供')) {
+                                        controller.enqueue(sendEvent('step', {
+                                            step: 'complete',
+                                            content: '我已经完成分析。请提供上述信息，我将为您创建专业的设计！',
+                                            title: '等待您的确认',
+                                            projectId: projectId
+                                        }))
+
+                                        controller.enqueue(sendEvent('done', { success: true, projectId }))
+                                        controller.close()
+                                        return
+                                    }
                                 }
                             }
                         } catch (e) {
@@ -284,7 +355,9 @@ export async function POST(request: NextRequest) {
                     // Step 2: 使用 AI 分析需求并给出生成计划
                     let designPlan = hasImages 
                         ? `基于您上传的图片，我将为您生成相似风格的设计...`
-                        : `我已理解您的需求，正在为您生成设计...`
+                        : skillUsed && detectedSkill
+                            ? `我将使用【${detectedSkill.name}】为您生成专业的${detectedSkill.category}...`
+                            : `我已理解您的需求，正在为您生成设计...`
                     
                     try {
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
@@ -300,7 +373,9 @@ export async function POST(request: NextRequest) {
                                     messages: [
                                         {
                                             role: 'system',
-                                            content: '你是一位专业的设计师，需要分析用户需求并给出设计计划。用1-2句话说明你将要生成什么样的设计。'
+                                            content: skillUsed && detectedSkill
+                                                ? `你是一位专业的${detectedSkill.category}设计师。${detectedSkill.analysisPrompt}。用1-2句话说明你将要生成什么样的设计。`
+                                                : '你是一位专业的设计师，需要分析用户需求并给出设计计划。用1-2句话说明你将要生成什么样的设计。'
                                         },
                                         {
                                             role: 'user',
@@ -444,25 +519,39 @@ export async function POST(request: NextRequest) {
                     }))
 
                     // 直接调用生成 API
-                    const negativeConstraints = "NO watermark, NO distorted elements."
+                    const negativeConstraints = skillUsed && detectedSkill 
+                        ? detectedSkill.negativePrompt 
+                        : "NO watermark, NO distorted elements."
+                    
                     const referenceImages = hasImages 
                         ? images.slice(0, 3) 
                         : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined)
                     
-                    const finalPrompt = (hasImages || searchImages.length > 0)
-                        ? `Professional design. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
-                        : `Professional design. ${effectiveMessage}. ${negativeConstraints}`
+                    // 使用 Skill 的专业 Prompt 模板
+                    const finalPrompt = skillUsed && detectedSkill
+                        ? generateSkillPrompt(detectedSkill, effectiveMessage)
+                        : (hasImages || searchImages.length > 0)
+                            ? `Professional design. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
+                            : `Professional design. ${effectiveMessage}. ${negativeConstraints}`
+                    
+                    // 如果 Skill 指定了首选模型，使用它
+                    const skillPreferredModel = skillUsed && detectedSkill ? detectedSkill.preferredModel : null
+                    const generationModel = skillPreferredModel || finalModelId || 'gemini-3-pro-image-preview'
+                    
+                    // 如果 Skill 指定了输出类型，使用它
+                    const skillOutputType = skillUsed && detectedSkill ? detectedSkill.outputType : outputType
 
                     const genResponse = await fetch(`${request.nextUrl.origin}/api/generate`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             prompt: finalPrompt,
-                            model: finalModelId || 'gemini-3-pro-image-preview',
+                            model: generationModel,
                             agentType: 'lumen',
                             projectId,
                             referenceImages,
-                            outputType: outputType  // 传递输出类型
+                            outputType: skillOutputType,
+                            skillId: skillUsed && detectedSkill ? detectedSkill.id : undefined
                         })
                     })
 
@@ -485,12 +574,14 @@ export async function POST(request: NextRequest) {
                                 fileType: 'image',
                                 fileUrl: imageUrl,
                                 prompt: effectiveMessage,
-                                model: finalModelId,
+                                model: generationModel,
                                 agent: 'lumen',
                                 metadata: JSON.stringify({
-                                    outputType,
+                                    outputType: skillOutputType,
                                     autoSelected: autoModelSelection,
-                                    hasReferenceImages: hasImages || searchImages.length > 0
+                                    hasReferenceImages: hasImages || searchImages.length > 0,
+                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
+                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
                                 })
                             }
                         })
@@ -504,11 +595,13 @@ export async function POST(request: NextRequest) {
                                 fileUrl: videoUrl,
                                 thumbnail: imageUrl || undefined,
                                 prompt: effectiveMessage,
-                                model: finalModelId,
+                                model: generationModel,
                                 agent: 'lumen',
                                 metadata: JSON.stringify({
-                                    outputType,
-                                    autoSelected: autoModelSelection
+                                    outputType: skillOutputType,
+                                    autoSelected: autoModelSelection,
+                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
+                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
                                 })
                             }
                         })
@@ -522,22 +615,26 @@ export async function POST(request: NextRequest) {
                                 fileUrl: modelUrl,
                                 thumbnail: imageUrl || undefined,
                                 prompt: effectiveMessage,
-                                model: finalModelId,
+                                model: generationModel,
                                 agent: 'lumen',
                                 metadata: JSON.stringify({
-                                    outputType,
-                                    autoSelected: autoModelSelection
+                                    outputType: skillOutputType,
+                                    autoSelected: autoModelSelection,
+                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
+                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
                                 })
                             }
                         })
                     }
 
                     // 生成完成后，让 AI 分析并总结设计方案
-                    let summary = outputType === 'video' 
+                    let summary = skillOutputType === 'video' 
                         ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
-                        : outputType === '3d'
+                        : skillOutputType === '3d'
                             ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
-                            : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
+                            : skillUsed && detectedSkill
+                                ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
+                                : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
                     
                     // 如果生成了图片，使用 AI 分析图片内容并生成详细说明
                     if (imageUrl) {
@@ -565,7 +662,28 @@ export async function POST(request: NextRequest) {
                                                 },
                                                 {
                                                     type: 'text',
-                                                    text: `用户需求：${effectiveMessage}
+                                                    text: skillUsed && detectedSkill
+                                                        ? `用户需求：${effectiveMessage}
+
+我使用了【${detectedSkill.name}】技能为用户生成了这张${detectedSkill.category}。
+
+请分析这张设计图，并按以下格式输出：
+
+完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。
+
+【设计方案】
+[简要说明设计思路和整体风格]
+
+【设计特点】
+1. [特点1]
+2. [特点2]
+3. [特点3]
+
+【专业建议】
+[如何使用这个设计，以及可能的优化方向]
+
+这个设计[总结设计如何满足用户需求]。`
+                                                        : `用户需求：${effectiveMessage}
 
 请分析这张设计图，并按以下格式输出：
 
@@ -610,15 +728,17 @@ export async function POST(request: NextRequest) {
                             projectId,
                             role: 'agent',
                             content: summary,
-                            type: outputType === 'video' ? 'video' : 'image',
+                            type: skillOutputType === 'video' ? 'video' : 'image',
                             metadata: JSON.stringify({
                                 images: imageUrl ? [imageUrl] : [],
                                 video: videoUrl,
                                 model3d: modelUrl,
                                 agent: 'lumen',
-                                model: finalModelId,
-                                outputType: outputType,
-                                autoSelected: autoModelSelection
+                                model: generationModel,
+                                outputType: skillOutputType,
+                                autoSelected: autoModelSelection,
+                                skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
+                                skillName: skillUsed && detectedSkill ? detectedSkill.name : null
                             })
                         }
                     })
@@ -630,9 +750,10 @@ export async function POST(request: NextRequest) {
                         imageUrl: imageUrl || undefined,
                         videoUrl: videoUrl || undefined,
                         modelUrl: modelUrl || undefined,
-                        title: '设计完成',
+                        title: skillUsed && detectedSkill ? `${detectedSkill.icon} ${detectedSkill.name}` : '设计完成',
                         modelName: modelDisplayName,
-                        projectId: projectId
+                        projectId: projectId,
+                        skillUsed: skillUsed && detectedSkill ? detectedSkill.id : undefined
                     })
 
                     safeSend('done', { success: true, projectId })

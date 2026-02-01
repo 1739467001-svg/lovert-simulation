@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, ChevronsLeft, Send, Sparkles, FileText, X, Image as ImageIcon, ArrowRightToLine, Loader2 } from 'lucide-react';
+import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Send, Sparkles, FileText, X, Image as ImageIcon, ArrowRightToLine, Loader2, Trash2 } from 'lucide-react';
 import { Button } from "@/components/ui/button"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import { useAgentStore } from "@/lib/store/agent-store"
@@ -43,6 +43,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     const [currentStreamIndex, setCurrentStreamIndex] = useState<number | null>(null)
     const [uploadedImages, setUploadedImages] = useState<UploadedImage[]>([])
     const [isDragging, setIsDragging] = useState(false)
+    const [selectedSkill, setSelectedSkill] = useState<{ icon: string; title: string } | null>(null)
     const abortControllerRef = useRef<AbortController | null>(null)
 
     const { addLayer } = useCanvasStore()
@@ -264,6 +265,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         const imageBase64s = currentImages.map(img => img.base64).filter(Boolean)
 
         setPrompt("")
+        setSelectedSkill(null)
         setUploadedImages([])
         setIsProcessing(true)
         console.log('[Chat] Cleared prompt and images, set isProcessing to true')
@@ -500,8 +502,53 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         }
     }
 
-    const handleCardClick = (cardPrompt: string) => {
+    const handleCardClick = (cardPrompt: string, cardTitle: string, cardIcon: string) => {
         setPrompt(cardPrompt)
+        setSelectedSkill({ icon: cardIcon, title: cardTitle })
+    }
+
+    // 清空对话
+    const handleClearChat = async () => {
+        if (!projectId) return
+        
+        // 确认对话框
+        if (!confirm('确定要清空当前对话吗？此操作无法撤销。')) {
+            return
+        }
+
+        try {
+            // 停止当前生成
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort()
+                abortControllerRef.current = null
+            }
+            setIsProcessing(false)
+            setCurrentStreamIndex(null)
+
+            // 调用 API 清空数据库中的消息
+            const response = await fetch(`/api/chat/history?projectId=${projectId}`, {
+                method: 'DELETE'
+            })
+
+            if (!response.ok) {
+                throw new Error('Failed to clear chat history')
+            }
+
+            // 重置本地状态
+            setChatHistory([{
+                role: 'agent',
+                content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！',
+                type: 'text'
+            }])
+            setPrompt("")
+            setSelectedSkill(null)
+            setUploadedImages([])
+
+            console.log('[Chat] Chat history cleared successfully')
+        } catch (error) {
+            console.error('[Chat] Failed to clear chat history:', error)
+            alert('清空对话失败，请重试')
+        }
     }
 
     // 切换到选中的历史对话
@@ -516,6 +563,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     }
 
     const hasContent = prompt.trim() || uploadedImages.length > 0
+    
+    // 检查是否有真实的聊天消息（排除欢迎消息）
+    const hasRealMessages = chatHistory.length > 1 || (chatHistory.length === 1 && chatHistory[0].type === 'stream')
 
     // Consume Pending Attachments (Mockup Flow)
     // Placed after handleSend to ensure visibility (if needed) but mainly to keep logic organized
@@ -574,70 +624,68 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
     return (
         <>
-            {/* Floating Toggle Button (visible when collapsed) */}
-            {!expandSidebar && (
-                <div className="fixed top-4 right-4 z-50 animate-in fade-in zoom-in duration-200">
-                    <Tooltip content="打开 AI 助手" side="left">
-                        <Button
-                            onClick={() => setSidebarExpanded(true)}
-                            className="bg-white hover:bg-white text-gray-900 shadow-[0_6px_20px_rgba(0,0,0,0.08)] rounded-full w-10 h-10 flex items-center justify-center transition-colors"
-                        >
-                            <svg
-                                className="w-6 h-6"
-                                viewBox="0 0 24 24"
-                                fill="currentColor"
-                                xmlns="http://www.w3.org/2000/svg"
-                            >
-                                <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
-                            </svg>
-                        </Button>
-                    </Tooltip>
-                </div>
-            )}
-
             {/* Main Sidebar Panel */}
             <aside
                 className={`fixed top-4 right-4 bottom-4 z-[60] bg-white border border-gray-100 rounded-2xl flex flex-col shadow-[0_8px_30px_rgba(0,0,0,0.12)] transition-all duration-300 ease-in-out ${expandSidebar ? 'translate-x-0 w-[400px]' : 'translate-x-[calc(100%+2rem)] w-[400px] opacity-0 pointer-events-none'
                     }`}
             >
                 {/* Header */}
-                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-end bg-white relative">
+                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between bg-white relative">
+                    {/* Left side - Empty or Logo placeholder */}
+                    <div className="w-8"></div>
+                    
+                    {/* Right side - Action buttons */}
                     <div className="flex items-center gap-3">
-                        <Tooltip content="新建对话" side="bottom">
+                        <Tooltip content={!hasRealMessages ? "暂无对话可新建" : "新建对话"} side="bottom">
                             <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333] disabled:opacity-40 disabled:cursor-not-allowed"
                                 onClick={() => setChatHistory([{ role: 'agent', content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！', type: 'text' }])}
+                                disabled={!hasRealMessages}
                             >
                                 <Plus className="w-[18px] h-[18px]" />
                             </Button>
                         </Tooltip>
-                        <Tooltip content="历史对话" side="bottom">
+                        <Tooltip content={!hasRealMessages ? "暂无对话可清空" : "清空对话"} side="bottom">
                             <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                className="h-8 w-8 text-[#666666] hover:text-red-500 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-[#666666]"
+                                onClick={handleClearChat}
+                                disabled={isProcessing || !hasRealMessages}
+                            >
+                                <Trash2 className="w-[18px] h-[18px]" />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip content={!hasRealMessages ? "暂无历史对话" : "历史对话"} side="bottom">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333] disabled:opacity-40 disabled:cursor-not-allowed"
                                 onClick={toggleHistory}
+                                disabled={!hasRealMessages}
                             >
                                 <Clock className="w-[18px] h-[18px]" />
                             </Button>
                         </Tooltip>
-                        <Tooltip content="分享" side="bottom">
+                        <Tooltip content={!hasRealMessages ? "暂无对话可分享" : "分享"} side="bottom">
                             <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333] disabled:opacity-40 disabled:cursor-not-allowed"
+                                disabled={!hasRealMessages}
                             >
                                 <Share2 className="w-[18px] h-[18px]" />
                             </Button>
                         </Tooltip>
-                        <Tooltip content="文件列表" side="bottom">
+                        <Tooltip content={!hasRealMessages ? "暂无文件可查看" : "文件列表"} side="bottom">
                             <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 text-[#666666] hover:text-[#333333]"
+                                className="h-8 w-8 text-[#666666] hover:text-[#333333] disabled:opacity-40 disabled:cursor-not-allowed"
                                 onClick={toggleFiles}
+                                disabled={!hasRealMessages}
                             >
                                 <FileText className="w-[18px] h-[18px]" />
                             </Button>
@@ -649,7 +697,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 className="h-8 w-8 text-[#666666] hover:text-[#333333]"
                                 onClick={() => setSidebarExpanded(false)}
                             >
-                                <ArrowRightToLine className="w-[18px] h-[18px]" />
+                                <ChevronsRight className="w-[18px] h-[18px]" />
                             </Button>
                         </Tooltip>
                     </div>
@@ -665,10 +713,10 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                 {expandSidebar && (
                     <>
                         {/* Chat Area */}
-                        <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-gray-50/50" ref={scrollRef}>
+                        <div className="flex-1 overflow-y-auto p-5 space-y-6 bg-white" ref={scrollRef}>
                             {/* Welcome Message */}
                             {chatHistory.length === 1 && chatHistory[0].role === 'agent' && chatHistory[0].type !== 'stream' && (
-                                <div className="space-y-4">
+                                <div className="space-y-6">
                                     <div className="flex items-start gap-3">
                                         <div className="w-10 h-10 rounded-full bg-black flex items-center justify-center shrink-0">
                                             <svg className="w-5 h-5 text-[#CCFF00]" viewBox="0 0 24 24" fill="currentColor">
@@ -677,12 +725,12 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                                 <path d="M2 12L12 17L22 12" />
                                             </svg>
                                         </div>
-                                        <div className="flex-1">
-                                            <h3 className="text-lg font-semibold text-gray-900 mb-1">
-                                                Hi，我是你的AI设计师
+                                        <div className="flex-1 pt-1">
+                                            <h3 className="text-[15px] font-semibold text-gray-900 mb-1.5 leading-tight">
+                                                试试这些 Lovart Skills
                                             </h3>
-                                            <p className="text-sm text-gray-600">
-                                                让我们开始今天的创作吧！
+                                            <p className="text-[13px] text-gray-500 leading-relaxed">
+                                                我们将行业最佳实践封装为Skills，只需输入简单的需求，即刻实现专业产出。
                                             </p>
                                         </div>
                                     </div>
@@ -771,6 +819,26 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         <div className="text-center">
                                             <ImageIcon className="w-8 h-8 text-blue-500 mx-auto mb-2" />
                                             <p className="text-sm text-blue-600 font-medium">松开以添加图片</p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Skill Tag - Show when skill is selected */}
+                                {selectedSkill && !isProcessing && (
+                                    <div className="px-4 pt-3 pb-2">
+                                        <div className="flex items-center gap-2 text-xs text-gray-600">
+                                            <span>Use this skill</span>
+                                            <div className="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-md">
+                                                <span>{selectedSkill.icon}</span>
+                                                <span className="font-medium max-w-[150px] truncate">{selectedSkill.title}</span>
+                                            </div>
+                                            <span>to create:</span>
+                                            <button
+                                                onClick={() => setSelectedSkill(null)}
+                                                className="ml-auto text-gray-400 hover:text-gray-600"
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
                                         </div>
                                     </div>
                                 )}

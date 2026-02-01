@@ -15,6 +15,7 @@ import { QuickActionsPanel } from './quick-actions-panel';
 import { EraseOverlay } from "./erase-overlay"
 import { GenerativeOverlay } from "./generative-overlay"
 import { ExplodeControlPanel } from './explode-control-panel';
+import { Minimap } from './minimap';
 import { v4 as uuidv4 } from 'uuid'
 
 // --- SSR-Safe Window Dimensions Hook ---
@@ -1140,18 +1141,135 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
     const handleWheel = useCallback((e: any) => {
         e.evt.preventDefault();
-        // Disable automatic zoom on scroll.
-        // Instead, map scroll wheel to panning (scrolling) the canvas.
-        const newX = stagePos.x - e.evt.deltaX;
-        const newY = stagePos.y - e.evt.deltaY;
-        setStagePos({ x: newX, y: newY });
-    }, [stagePos, setStagePos]);
+        
+        const stage = e.target.getStage();
+        const oldScale = stage.scaleX();
+        const pointer = stage.getPointerPosition();
+
+        // Ctrl/Cmd + Wheel = Zoom, otherwise Pan
+        if (e.evt.ctrlKey || e.evt.metaKey) {
+            // Zoom with mouse position as center
+            const scaleBy = 1.05;
+            const newScale = e.evt.deltaY > 0 ? oldScale / scaleBy : oldScale * scaleBy;
+            
+            // Limit zoom range
+            const clampedScale = Math.max(0.1, Math.min(5, newScale));
+            
+            const mousePointTo = {
+                x: (pointer.x - stagePos.x) / oldScale,
+                y: (pointer.y - stagePos.y) / oldScale,
+            };
+
+            const newPos = {
+                x: pointer.x - mousePointTo.x * clampedScale,
+                y: pointer.y - mousePointTo.y * clampedScale,
+            };
+
+            setZoom(clampedScale);
+            setStagePos(newPos);
+        } else {
+            // Pan the canvas
+            const newX = stagePos.x - e.evt.deltaX;
+            const newY = stagePos.y - e.evt.deltaY;
+            setStagePos({ x: newX, y: newY });
+        }
+    }, [stagePos, setStagePos, setZoom, zoom]);
+
+    // Keyboard shortcuts
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            // Space + Drag = Pan (hand tool)
+            if (e.code === 'Space' && !e.repeat) {
+                if (tool !== 'hand') {
+                    setTool('hand');
+                }
+            }
+
+            // Shift + 1 = Fit to Screen
+            if (e.shiftKey && e.key === '1') {
+                e.preventDefault();
+                // Trigger fit to screen
+                if (layers.length === 0) {
+                    setZoom(1);
+                    setStagePos({ x: 0, y: 0 });
+                } else {
+                    // Calculate bounding box
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    
+                    layers.forEach(layer => {
+                        const x = layer.x;
+                        const y = layer.y;
+                        const width = (layer.width || 0) * (layer.scaleX || 1);
+                        const height = (layer.height || 0) * (layer.scaleY || 1);
+                        
+                        minX = Math.min(minX, x);
+                        minY = Math.min(minY, y);
+                        maxX = Math.max(maxX, x + width);
+                        maxY = Math.max(maxY, y + height);
+                    });
+
+                    const contentWidth = maxX - minX;
+                    const contentHeight = maxY - minY;
+                    const contentCenterX = minX + contentWidth / 2;
+                    const contentCenterY = minY + contentHeight / 2;
+
+                    const padding = 100;
+                    const scaleX = (window.innerWidth - padding * 2) / contentWidth;
+                    const scaleY = (window.innerHeight - padding * 2) / contentHeight;
+                    const newZoom = Math.min(scaleX, scaleY, 1);
+
+                    const newX = window.innerWidth / 2 - contentCenterX * newZoom;
+                    const newY = window.innerHeight / 2 - contentCenterY * newZoom;
+
+                    setZoom(newZoom);
+                    setStagePos({ x: newX, y: newY });
+                }
+            }
+
+            // Ctrl/Cmd + 0 = Reset Zoom to 100%
+            if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+                e.preventDefault();
+                setZoom(1);
+            }
+
+            // Ctrl/Cmd + Plus = Zoom In
+            if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=')) {
+                e.preventDefault();
+                setZoom(Math.min(5, zoom * 1.2));
+            }
+
+            // Ctrl/Cmd + Minus = Zoom Out
+            if ((e.ctrlKey || e.metaKey) && e.key === '-') {
+                e.preventDefault();
+                setZoom(Math.max(0.1, zoom / 1.2));
+            }
+        };
+
+        const handleKeyUp = (e: KeyboardEvent) => {
+            // Release space = back to select tool
+            if (e.code === 'Space') {
+                if (tool === 'hand') {
+                    setTool('select');
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', handleKeyUp);
+
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', handleKeyUp);
+        };
+    }, [tool, setTool, zoom, setZoom, layers, setStagePos]);
+
+    // No grid background - clean solid color like lovart.ai
 
     // SSR placeholder - don't render canvas until client-side
     if (!isClient) {
         return (
-            <div className="relative flex-1 h-full bg-[#f5f5f5] overflow-hidden">
-                <div className="absolute inset-0 bg-[#F9F9F9] flex items-center justify-center">
+            <div className="relative flex-1 h-full bg-[#F5F5F7] overflow-hidden">
+                <div className="absolute inset-0 bg-[#F5F5F7] flex items-center justify-center">
                     <div className="text-gray-400">Loading canvas...</div>
                 </div>
             </div>
@@ -1159,9 +1277,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     }
 
     return (
-        <div className="relative flex-1 h-full bg-[#f5f5f5] overflow-hidden group/canvas">
-            {/* Checkerboard pattern for infinite canvas feel */}
-            <div className="absolute inset-0 bg-[#F9F9F9]" />
+        <div className="relative flex-1 h-full bg-[#F5F5F7] overflow-hidden group/canvas">
             <Stage
                 ref={stageRef}
                 width={stageWidth}
@@ -1644,6 +1760,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
             {/* Explode Edit Mode Controls */}
             {isExploding && <ExplodeControlPanel />}
+
+            {/* Minimap Navigator */}
+            <Minimap />
         </div>
     );
 }

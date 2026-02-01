@@ -4,7 +4,6 @@ import { TopBar } from "@/components/editor/top-bar"
 import { LeftToolbar } from "@/components/editor/left-toolbar"
 import { RightSidebar } from "@/components/editor/right-sidebar"
 import { ChatCanvas } from "@/components/editor"
-import { ZoomControls } from "@/components/editor/zoom-controls"
 import { ContextToolbar } from "@/components/editor/context-toolbar"
 import { QuickActionsPanel } from "@/components/editor/quick-actions-panel"
 import { useParams } from "next/navigation"
@@ -86,26 +85,7 @@ export default function CanvasPage() {
                     <LeftToolbar />
                 </div>
 
-                {/* Zoom Controls - Top Right (Lovart style) */}
-                <div
-                    className="absolute top-4 z-40 pointer-events-auto transition-all duration-300 ease-in-out flex items-center gap-2"
-                    style={{ right: expandSidebar ? '432px' : '16px' }}
-                >
-                    <ZoomControls />
-                    <button
-                        className="h-10 w-10 rounded-full bg-white shadow-[0_6px_20px_rgba(0,0,0,0.08)] flex items-center justify-center text-gray-900"
-                        aria-label="AI"
-                    >
-                        <svg
-                            className="w-6 h-6"
-                            viewBox="0 0 24 24"
-                            fill="currentColor"
-                            xmlns="http://www.w3.org/2000/svg"
-                        >
-                            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
-                        </svg>
-                    </button>
-                </div>
+                {/* Removed: Zoom Controls now in TopBar */}
             </div>
 
             {/* Right Sidebar - Handles its own fixed positioning, but we render it here */}

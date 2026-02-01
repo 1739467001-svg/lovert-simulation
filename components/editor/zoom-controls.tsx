@@ -1,98 +1,114 @@
 "use client"
 
-import { Minus, Plus } from "lucide-react"
-import { useCanvasStore } from "@/lib/store/canvas-store"
+import React from 'react';
+import { useCanvasStore } from '@/lib/store/canvas-store';
+import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 
 export function ZoomControls() {
-    const { zoom, setZoom, selectedIds, layers, updateLayer } = useCanvasStore()
+    const { zoom, setZoom, stagePos, setStagePos, layers } = useCanvasStore();
 
-    const selectedLayer = selectedIds.length === 1 ? layers.find(l => l.id === selectedIds[0]) : null
+    const handleZoomIn = () => {
+        const newZoom = Math.min(5, zoom * 1.2);
+        setZoom(newZoom);
+    };
 
-    // Display logic: 
-    // If single layer selected and it's scalable (not text), show its scale %.
-    // If text selected, show nothing distinct or canvas zoom? Let's show canvas zoom to avoid confusion with font size.
-    // Or just show canvas zoom generally, but user wants to feel "image is zooming".
-    // If I show scaleX * 100 for global zoom, it might be weird.
-    // Let's stick to: "Canvas Zoom" mostly, but if user scales image, they see it grow.
-    // Wait, user complained "zoom button click -> nothing happened".
-    // I will show Image Scale if Image Selected.
-    const displayPercentage = (selectedLayer && selectedLayer.type !== 'text')
-        ? Math.round((selectedLayer.scaleX || 1) * 100)
-        : Math.round(zoom * 100)
+    const handleZoomOut = () => {
+        const newZoom = Math.max(0.1, zoom / 1.2);
+        setZoom(newZoom);
+    };
 
-    const handleZoomIn = (e: React.MouseEvent) => {
-        e.stopPropagation()
-        if (selectedIds.length > 0) {
-            // Zoom selected layers
-            selectedIds.forEach(id => {
-                const layer = layers.find(l => l.id === id)
-                if (!layer) return
-
-                if (layer.type === 'text') {
-                    // For text, we increase font size to keep specific metrics, or could use scale.
-                    // Let's stick to font size for text to prevent distortion.
-                    updateLayer(id, { fontSize: (layer.fontSize || 20) * 1.1 })
-                } else {
-                    // For others, we update scale
-                    updateLayer(id, {
-                        scaleX: (layer.scaleX || 1) + 0.1,
-                        scaleY: (layer.scaleY || 1) + 0.1
-                    })
-                }
-            })
-        } else {
-            // Zoom canvas
-            setZoom(Math.min(zoom + 0.1, 5))
+    const handleFitToScreen = () => {
+        if (layers.length === 0) {
+            // Reset to center if no layers
+            setZoom(1);
+            setStagePos({ x: 0, y: 0 });
+            return;
         }
-    }
 
-    const handleZoomOut = (e: React.MouseEvent) => {
-        e.stopPropagation()
-        if (selectedIds.length > 0) {
-            // Zoom selected layers
-            selectedIds.forEach(id => {
-                const layer = layers.find(l => l.id === id)
-                if (!layer) return
+        // Calculate bounding box of all layers
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        
+        layers.forEach(layer => {
+            const x = layer.x;
+            const y = layer.y;
+            const width = (layer.width || 0) * (layer.scaleX || 1);
+            const height = (layer.height || 0) * (layer.scaleY || 1);
+            
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x + width);
+            maxY = Math.max(maxY, y + height);
+        });
 
-                if (layer.type === 'text') {
-                    updateLayer(id, { fontSize: Math.max(8, (layer.fontSize || 20) * 0.9) })
-                } else {
-                    const newScale = Math.max(0.1, (layer.scaleX || 1) - 0.1)
-                    updateLayer(id, {
-                        scaleX: newScale,
-                        scaleY: newScale
-                    })
-                }
-            })
-        } else {
-            // Zoom canvas
-            setZoom(Math.max(zoom - 0.1, 0.1))
-        }
-    }
+        const contentWidth = maxX - minX;
+        const contentHeight = maxY - minY;
+        const contentCenterX = minX + contentWidth / 2;
+        const contentCenterY = minY + contentHeight / 2;
+
+        // Get window dimensions
+        const windowWidth = window.innerWidth;
+        const windowHeight = window.innerHeight;
+
+        // Calculate zoom to fit with padding
+        const padding = 100;
+        const scaleX = (windowWidth - padding * 2) / contentWidth;
+        const scaleY = (windowHeight - padding * 2) / contentHeight;
+        const newZoom = Math.min(scaleX, scaleY, 1); // Don't zoom in beyond 100%
+
+        // Calculate position to center content
+        const newX = windowWidth / 2 - contentCenterX * newZoom;
+        const newY = windowHeight / 2 - contentCenterY * newZoom;
+
+        setZoom(newZoom);
+        setStagePos({ x: newX, y: newY });
+    };
+
+    const handleResetZoom = () => {
+        setZoom(1);
+    };
+
+    const zoomPercentage = Math.round(zoom * 100);
 
     return (
-        <div
-            className="flex items-center bg-white rounded-full shadow-[0_4px_16px_rgba(15,23,42,0.12)] h-9 px-4 gap-4"
-            onClick={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-        >
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-white rounded-xl shadow-lg border border-gray-200 p-2">
+            {/* Zoom Out */}
             <button
                 onClick={handleZoomOut}
-                className="h-7 w-7 flex items-center justify-center rounded-full text-[#111827]"
+                className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                title="缩小 (Ctrl + 滚轮向下)"
             >
-                <Minus className="w-[16px] h-[16px]" strokeWidth={2.3} />
+                <ZoomOut className="w-4 h-4 text-gray-700" />
             </button>
 
-            <span className="text-[15px] font-semibold w-[56px] text-center select-none text-[#111827]">
-                {displayPercentage}%
-            </span>
+            {/* Zoom Percentage Display (clickable to reset) */}
+            <button
+                onClick={handleResetZoom}
+                className="px-3 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors min-w-[60px]"
+                title="重置为 100%"
+            >
+                {zoomPercentage}%
+            </button>
 
+            {/* Zoom In */}
             <button
                 onClick={handleZoomIn}
-                className="h-7 w-7 flex items-center justify-center rounded-full text-[#111827]"
+                className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                title="放大 (Ctrl + 滚轮向上)"
             >
-                <Plus className="w-[16px] h-[16px]" strokeWidth={2.3} />
+                <ZoomIn className="w-4 h-4 text-gray-700" />
+            </button>
+
+            {/* Divider */}
+            <div className="w-px h-6 bg-gray-200" />
+
+            {/* Fit to Screen */}
+            <button
+                onClick={handleFitToScreen}
+                className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                title="适应屏幕 (Shift + 1)"
+            >
+                <Maximize2 className="w-4 h-4 text-gray-700" />
             </button>
         </div>
-    )
+    );
 }
