@@ -6,6 +6,7 @@ import { RightSidebar } from "@/components/editor/right-sidebar"
 import { ChatCanvas } from "@/components/editor"
 import { ContextToolbar } from "@/components/editor/context-toolbar"
 import { QuickActionsPanel } from "@/components/editor/quick-actions-panel"
+import { KeyboardShortcutsPanel } from "@/components/editor/keyboard-shortcuts-panel"
 import { useParams } from "next/navigation"
 import { useEffect } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
@@ -91,6 +92,9 @@ export default function CanvasPage() {
             {/* Right Sidebar - Handles its own fixed positioning, but we render it here */}
             {/* Note: RightSidebar uses z-40 and fixed, it will sit on top of everything */}
             <RightSidebar projectId={projectId} />
+
+            {/* Keyboard Shortcuts Panel - Floating button */}
+            <KeyboardShortcutsPanel />
         </div>
     )
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { KlingAPI } from '@/lib/api/kling'
+import { KlingImageAPI } from '@/lib/api/kling'
 
-const klingAPI = new KlingAPI(
+const klingAPI = new KlingImageAPI(
     process.env.KLING_ACCESS_KEY || '',
     process.env.KLING_SECRET_KEY || ''
 )

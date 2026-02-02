@@ -9,7 +9,7 @@ declare global {
     }
 }
 
-export type LayerType = 'rect' | 'circle' | 'text' | 'image' | 'video' | 'path' | 'gen_frame' | 'triangle' | 'star'
+export type LayerType = 'rect' | 'circle' | 'text' | 'image' | 'video' | 'path' | 'gen_frame' | 'video_gen_frame' | 'triangle' | 'star' | 'group'
 
 export interface CanvasLayer {
     id: string
@@ -54,6 +54,10 @@ export interface CanvasLayer {
     visible: boolean
     locked: boolean
 
+    // Group Properties
+    children?: string[] // IDs of child layers
+    parentId?: string // ID of parent group
+
     // Generation Frame Properties
     genStatus?: 'idle' | 'analyzing' | 'generating' | 'success'
     genPrompt?: string
@@ -69,6 +73,7 @@ export interface CanvasLayer {
     ocrRotation?: number
     ocrStyle?: string
     lineHeight?: number
+    name?: string
 
     // Mockup State
     mockupOriginalSrc?: string // The original clean base image before any fusion
@@ -98,7 +103,7 @@ interface CanvasState {
     setProjectId: (id: string) => void
     setStagePos: (pos: { x: number; y: number }) => void
     initialize: (layers: CanvasLayer[]) => void
-    addLayer: (layer: Omit<CanvasLayer, 'id' | 'visible' | 'locked'>) => void
+    addLayer: (layer: Omit<CanvasLayer, 'id' | 'visible' | 'locked'>) => CanvasLayer
     updateLayer: (id: string, attrs: Partial<CanvasLayer>) => void
     removeLayer: (id: string) => void
     selectLayer: (id: string | null, multi?: boolean) => void
@@ -131,6 +136,10 @@ interface CanvasState {
     isMerging: boolean
     mergeLayers: (ids: string[]) => void
     finishMerge: (newLayout: CanvasLayer) => void
+
+    // Group Layers
+    groupLayers: (ids: string[]) => void
+    ungroupLayers: (groupId: string) => void
 
     // Mockup Interaction
     mockupState: 'idle' | 'selected' | 'mockup_mode' | 'dragging' | 'processing' | 'adjusted' | 'preview' | 'applied' | 'ready'
@@ -183,7 +192,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     layers: [],
     selectedIds: [],
     tool: 'select',
-    zoom: 0.25,
+    zoom: 0.45,
     stagePos: { x: 0, y: 0 },
     projectId: null,
     downloadTrigger: 0,
@@ -579,11 +588,13 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     // Refined Add Layer to auto-select
     addLayer: (layer) => {
         const id = uuidv4()
+        const newLayer = { ...layer, id, visible: true, locked: false }
         set((state) => ({
-            layers: [...state.layers, { ...layer, id, visible: true, locked: false }],
+            layers: [...state.layers, newLayer],
             selectedIds: [id],
             tool: 'select'
         }))
+        return newLayer
     },
 
     updateLayer: (id, attrs) => set((state) => ({
@@ -1157,6 +1168,59 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
             isExploding: false,
             explodingOriginalId: null,
             explodedLayerIds: []
+        }))
+    },
+
+    // Group Layers
+    groupLayers: (ids: string[]) => {
+        if (ids.length < 2) return
+
+        const { layers } = get()
+        const groupLayers = layers.filter(l => ids.includes(l.id))
+        
+        // 计算组的边界
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+        groupLayers.forEach(layer => {
+            minX = Math.min(minX, layer.x)
+            minY = Math.min(minY, layer.y)
+            maxX = Math.max(maxX, layer.x + (layer.width || 0))
+            maxY = Math.max(maxY, layer.y + (layer.height || 0))
+        })
+
+        const groupId = uuidv4()
+        
+        set((state) => ({
+            layers: [
+                ...state.layers.filter(l => !ids.includes(l.id)),
+                {
+                    id: groupId,
+                    type: 'group' as const,
+                    x: minX,
+                    y: minY,
+                    width: maxX - minX,
+                    height: maxY - minY,
+                    visible: true,
+                    locked: false,
+                    children: ids,
+                    name: '编组'
+                },
+                ...groupLayers.map(l => ({ ...l, parentId: groupId }))
+            ],
+            selectedIds: [groupId]
+        }))
+    },
+
+    ungroupLayers: (groupId: string) => {
+        const { layers } = get()
+        const group = layers.find(l => l.id === groupId)
+        
+        if (!group || group.type !== 'group') return
+
+        set((state) => ({
+            layers: state.layers
+                .filter(l => l.id !== groupId)
+                .map(l => l.parentId === groupId ? { ...l, parentId: undefined } : l),
+            selectedIds: group.children || []
         }))
     },
 

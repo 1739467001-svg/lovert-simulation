@@ -7,6 +7,7 @@ import { useCanvasStore } from '@/lib/store/canvas-store';
 import { useAgentStore } from '@/lib/store/agent-store';
 import { GenFrameLayer } from './layers/gen-frame-layer';
 import { GeneratorOverlay } from './overlays/generator-overlay';
+import { VideoGeneratorOverlay } from './video-generator-overlay';
 import { ContextMenu } from './context-menu';
 import { ContextToolbar, QuickEditTab } from './context-toolbar';
 import { LayerToolbar } from './layer-toolbar';
@@ -16,6 +17,7 @@ import { EraseOverlay } from "./erase-overlay"
 import { GenerativeOverlay } from "./generative-overlay"
 import { ExplodeControlPanel } from './explode-control-panel';
 import { Minimap } from './minimap';
+import { useKeyboardShortcuts } from '@/lib/hooks/use-keyboard-shortcuts';
 import { v4 as uuidv4 } from 'uuid'
 
 // --- SSR-Safe Window Dimensions Hook ---
@@ -716,6 +718,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     } = useCanvasStore();
     const { expandSidebar, setSidebarExpanded, addPendingAttachment } = useAgentStore();
 
+    // 启用键盘快捷键
+    useKeyboardShortcuts();
+
     // SSR-safe dimensions with resize handling
     const { width: stageWidth, height: stageHeight, isClient } = useWindowDimensions();
 
@@ -801,7 +806,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         if (mockupTargetId && mockupElements.length > 0) {
             const targetLayer = layers.find(l => l.id === mockupTargetId)
             const draggedLayer = layers.find(l => l.id === dragStateRef.current.draggedLayerId)
-            
+
             if (targetLayer && draggedLayer) {
                 // 检查鼠标是否在目标图层内
                 const inTargetBounds =
@@ -814,7 +819,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                     // 计算相对于目标图层的位置
                     const relX = (canvasPos.x - targetLayer.x) / (targetLayer.width || 1)
                     const relY = (canvasPos.y - targetLayer.y) / (targetLayer.height || 1)
-                    
+
                     // 检查悬停在哪个元素上
                     let hoveredElement = null
                     for (const element of mockupElements) {
@@ -829,18 +834,18 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                             break
                         }
                     }
-                    
+
                     if (hoveredElement && hoveredElement.id !== mockupHoveredElementId) {
                         setMockupHoveredElementId(hoveredElement.id)
                     } else if (!hoveredElement && mockupHoveredElementId) {
                         setMockupHoveredElementId(null)
                     }
-                    
+
                     // 3. 实时预览更新（防抖）
                     if (realtimePreviewTimeoutRef.current) {
                         clearTimeout(realtimePreviewTimeoutRef.current)
                     }
-                    
+
                     realtimePreviewTimeoutRef.current = setTimeout(() => {
                         const { updateRealtimePreview } = useCanvasStore.getState()
                         updateRealtimePreview(
@@ -900,10 +905,10 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                             draggedCenter.y <= targetLayer.y + (targetLayer.height || 0)
                         ) {
                             console.log("Mockup Drop Detected! Applying perspective transform...")
-                            
+
                             // 清除实时预览
                             setMockupRealtimePreviewUrl(null)
-                            
+
                             // 获取目标元素（整个图片）
                             let targetElement = mockupElements.find(e => e.id === 'surface_1') || {
                                 id: 'surface_1',
@@ -912,25 +917,25 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                 boundingBox: { x: 0, y: 0, width: 1, height: 1 },
                                 confidence: 1.0
                             }
-                            
+
                             console.log(`[Mockup] Applying to: ${targetElement.name}`)
-                            
+
                             // 🔧 关键修复：不再自动缩放和定位，保持用户拖放的位置和大小
                             // 直接调用 AI 进行透视变形贴合
-                            
+
                             // 延迟应用 Mockup（防抖）
                             if (updateMockupTimeoutRef.current) {
                                 clearTimeout(updateMockupTimeoutRef.current)
                             }
-                            
+
                             updateMockupTimeoutRef.current = setTimeout(() => {
                                 const { applyMockup } = useCanvasStore.getState()
-                                
+
                                 // 直接应用，不修改设计图层的位置和大小
                                 applyMockup(draggedId, mockupTargetId, targetElement.id)
                                     .then(() => {
                                         console.log('[Mockup] Perspective transform applied successfully')
-                                        
+
                                         // 注入聊天历史
                                         const { setChatHistory } = useAgentStore.getState();
                                         if (setChatHistory) {
@@ -997,16 +1002,43 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         const stage = e.target.getStage();
         const point = stage.getPointerPosition();
 
+        // 将屏幕坐标转换为画布坐标
+        const canvasX = (point.x - stagePos.x) / zoom;
+        const canvasY = (point.y - stagePos.y) / zoom;
+
         if (tool === 'rect') {
-            addLayer({ type: 'rect', x: point.x - 50, y: point.y - 50, width: 100, height: 100, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
+            addLayer({ type: 'rect', x: canvasX - 50, y: canvasY - 50, width: 100, height: 100, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
         } else if (tool === 'circle') {
-            addLayer({ type: 'circle', x: point.x, y: point.y, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
+            addLayer({ type: 'circle', x: canvasX, y: canvasY, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
         } else if (tool === 'triangle') {
-            addLayer({ type: 'triangle', x: point.x, y: point.y, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
+            addLayer({ type: 'triangle', x: canvasX, y: canvasY, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
         } else if (tool === 'star') {
-            addLayer({ type: 'star', x: point.x, y: point.y, innerRadius: 25, outerRadius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
+            addLayer({ type: 'star', x: canvasX, y: canvasY, innerRadius: 25, outerRadius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
         } else if (tool === 'text') {
-            addLayer({ type: 'text', x: point.x - 50, y: point.y - 10, text: 'Click to edit', fontSize: 20, fill: '#000000' });
+            addLayer({ type: 'text', x: canvasX - 50, y: canvasY - 10, text: 'Click to edit', fontSize: 20, fill: '#000000' });
+        } else if (tool === 'video-generator') {
+            // 创建视频生成框
+            const width = 1920;
+            const height = 1080;
+            const newLayer = addLayer({
+                type: 'video_gen_frame',
+                x: canvasX - width / 2,
+                y: canvasY - height / 2,
+                width,
+                height,
+                fill: 'rgba(59, 130, 246, 0.1)',
+                stroke: '#3B82F6',
+                strokeWidth: 2,
+                rotation: 0,
+                scaleX: 1,
+                scaleY: 1
+            });
+            // 自动选中新创建的图层
+            if (newLayer) {
+                selectLayer(newLayer.id);
+            }
+            // 切换回选择工具
+            setTool('select');
         }
     }, [tool, addLayer, selectLayer]);
 
@@ -1141,7 +1173,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
     const handleWheel = useCallback((e: any) => {
         e.evt.preventDefault();
-        
+
         const stage = e.target.getStage();
         const oldScale = stage.scaleX();
         const pointer = stage.getPointerPosition();
@@ -1151,10 +1183,10 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             // Zoom with mouse position as center
             const scaleBy = 1.05;
             const newScale = e.evt.deltaY > 0 ? oldScale / scaleBy : oldScale * scaleBy;
-            
+
             // Limit zoom range
             const clampedScale = Math.max(0.1, Math.min(5, newScale));
-            
+
             const mousePointTo = {
                 x: (pointer.x - stagePos.x) / oldScale,
                 y: (pointer.y - stagePos.y) / oldScale,
@@ -1169,9 +1201,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             setStagePos(newPos);
         } else {
             // Pan the canvas
-        const newX = stagePos.x - e.evt.deltaX;
-        const newY = stagePos.y - e.evt.deltaY;
-        setStagePos({ x: newX, y: newY });
+            const newX = stagePos.x - e.evt.deltaX;
+            const newY = stagePos.y - e.evt.deltaY;
+            setStagePos({ x: newX, y: newY });
         }
     }, [stagePos, setStagePos, setZoom, zoom]);
 
@@ -1195,13 +1227,13 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 } else {
                     // Calculate bounding box
                     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                    
+
                     layers.forEach(layer => {
                         const x = layer.x;
                         const y = layer.y;
                         const width = (layer.width || 0) * (layer.scaleX || 1);
                         const height = (layer.height || 0) * (layer.scaleY || 1);
-                        
+
                         minX = Math.min(minX, x);
                         minY = Math.min(minY, y);
                         maxX = Math.max(maxX, x + width);
@@ -1277,7 +1309,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     }
 
     return (
-        <div className="relative flex-1 h-full bg-[#F5F5F7] overflow-hidden group/canvas">
+        <div className={`relative flex-1 h-full bg-[#F5F5F7] overflow-hidden group/canvas
+            ${tool === 'video-generator' ? 'cursor-crosshair' : ''}
+        `}>
             <Stage
                 ref={stageRef}
                 width={stageWidth}
@@ -1350,6 +1384,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                         if (layer.type === 'gen_frame') {
                             return <GenFrameLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
                         }
+                        if (layer.type === 'video_gen_frame') {
+                            return <GenFrameLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+                        }
                         return null;
                     })}
 
@@ -1386,7 +1423,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                     fill="rgba(0, 0, 0, 0.5)"
                                     listening={false}
                                 />
-                                
+
                                 {/* 边框 */}
                                 <Rect
                                     x={0}
@@ -1399,7 +1436,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                     cornerRadius={4}
                                     listening={false}
                                 />
-                                
+
                                 {/* 渲染每个可贴合元素 */}
                                 {mockupElements.map((element) => {
                                     const box = element.boundingBox
@@ -1408,7 +1445,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                     const ew = box.width * tw
                                     const eh = box.height * th
                                     const isHovered = element.id === mockupHoveredElementId
-                                    
+
                                     return (
                                         <Group key={element.id}>
                                             {/* 元素边框 - 悬停时显示红色高亮 */}
@@ -1423,7 +1460,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                                 cornerRadius={4}
                                                 listening={false}
                                             />
-                                            
+
                                             {/* 悬停时显示元素名称标签 */}
                                             {isHovered && (
                                                 <Group x={ex} y={ey - 30}>
@@ -1450,7 +1487,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                         </Group>
                                     )
                                 })}
-                                
+
                                 {/* 中央提示文字 - 只在没有悬停元素时显示 */}
                                 {!mockupHoveredElementId && (
                                     <Group x={tw / 2} y={th / 2}>
@@ -1466,7 +1503,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                             shadowBlur={20}
                                             shadowOffset={{ x: 0, y: 4 }}
                                         />
-                                        
+
                                         {/* 图标 */}
                                         <Rect
                                             x={-15}
@@ -1476,7 +1513,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                             fill="rgba(204, 255, 0, 0.2)"
                                             cornerRadius={6}
                                         />
-                                        
+
                                         {/* 提示文字 */}
                                         <KonvaText
                                             x={-120}
@@ -1547,13 +1584,13 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             {mockupState === 'mockup_mode' && mockupTargetId && (() => {
                 const targetLayer = layers.find(l => l.id === mockupTargetId);
                 if (!targetLayer) return null;
-                
+
                 // 计算屏幕坐标
                 const screenX = targetLayer.x * zoom + stagePos.x;
                 const screenY = targetLayer.y * zoom + stagePos.y;
-                
+
                 return (
-                    <div 
+                    <div
                         className="absolute z-[70] animate-in fade-in duration-200"
                         style={{
                             left: `${screenX}px`,
@@ -1569,12 +1606,12 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                 </svg>
                                 <span className="text-sm font-medium text-gray-800">Mock up</span>
                             </div>
-                            
+
                             {/* 分隔线 */}
                             <div className="w-px h-5 bg-gray-200"></div>
-                            
+
                             {/* 栅格化按钮 */}
-                            <button 
+                            <button
                                 onClick={() => {
                                     // 栅格化功能（将 Mockup 结果转为普通图层）
                                     setMockupState('idle')
@@ -1585,10 +1622,10 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                             >
                                 栅格化
                             </button>
-                            
+
                             {/* 分隔线 */}
                             <div className="w-px h-5 bg-gray-200"></div>
-                            
+
                             {/* 尺寸 */}
                             <span className="text-sm text-gray-500">
                                 {Math.round(targetLayer.width || 0)} × {Math.round(targetLayer.height || 0)}
@@ -1603,12 +1640,12 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 const designLayer = layers.find(l => l.id === mockupDesignId);
                 const targetLayer = layers.find(l => l.id === mockupTargetId);
                 if (!designLayer || !targetLayer) return null;
-                
+
                 const screenX = targetLayer.x * zoom + stagePos.x;
                 const screenY = targetLayer.y * zoom + stagePos.y;
-                
+
                 return (
-                    <div 
+                    <div
                         className="absolute z-[80] animate-in fade-in duration-200"
                         style={{
                             left: `${screenX}px`,
@@ -1625,12 +1662,12 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                 </div>
                                 <span className="text-sm font-medium text-gray-800">已应用</span>
                             </div>
-                            
+
                             {/* 分隔线 */}
                             <div className="w-px h-5 bg-gray-200"></div>
-                            
+
                             {/* 取消按钮 - 恢复原始图像 */}
-                            <button 
+                            <button
                                 onClick={() => {
                                     cancelMockupPreview()
                                 }}
@@ -1638,12 +1675,12 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                             >
                                 取消
                             </button>
-                            
+
                             {/* 分隔线 */}
                             <div className="w-px h-5 bg-gray-200"></div>
-                            
+
                             {/* 栅格化按钮 */}
-                            <button 
+                            <button
                                 onClick={() => {
                                     // 栅格化功能（确认应用，清除状态）
                                     setMockupState('idle')
@@ -1710,6 +1747,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                     {/* Show TextToolbar for single text layer */}
                                     {layer?.type === 'text' ? (
                                         !isQuickEditing && <TextToolbar x={centerScreenX} y={screenY} />
+                                    ) : layer?.type === 'gen_frame' || layer?.type === 'video_gen_frame' ? (
+                                        // 不显示任何工具栏（gen_frame 和 video_gen_frame 有自己的 overlay）
+                                        null
                                     ) : (
                                         <>
                                             {/* Show ContextToolbar for single image layer (隐藏在 Mockup 模式) */}
@@ -1756,6 +1796,11 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             {/* HTML Overlays for selected gen_frame */}
             {layers.filter(l => l.type === 'gen_frame' && selectedIds.includes(l.id)).map(layer => (
                 <GeneratorOverlay key={`overlay-${layer.id}`} layerId={layer.id} />
+            ))}
+
+            {/* HTML Overlays for selected video_gen_frame */}
+            {layers.filter(l => l.type === 'video_gen_frame' && selectedIds.includes(l.id)).map(layer => (
+                <VideoGeneratorOverlay key={`video-overlay-${layer.id}`} layerId={layer.id} />
             ))}
 
             {/* Explode Edit Mode Controls */}

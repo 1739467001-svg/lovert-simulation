@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import {
     MousePointer2,
@@ -19,7 +19,8 @@ import {
     Plus,
     Image,
     Video,
-    Palette
+    Palette,
+    Hexagon
 } from "lucide-react"
 
 type ToolType = 'select' | 'hand' | 'mark' | 'rect' | 'circle' | 'triangle' | 'star' |

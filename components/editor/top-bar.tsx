@@ -45,9 +45,57 @@ export function TopBar() {
     const inputRef = useRef<HTMLInputElement>(null)
 
     // Placeholder handlers for now
-    const handleUndo = () => console.log("Undo")
-    const handleRedo = () => console.log("Redo")
-    const handleDeleteProject = () => console.log("Delete Project")
+    // 撤销/重做历史记录
+    const [history, setHistory] = useState<any[]>([])
+    const [historyIndex, setHistoryIndex] = useState(-1)
+
+    const handleUndo = () => {
+        if (historyIndex > 0) {
+            setHistoryIndex(historyIndex - 1)
+            // TODO: 恢复历史状态
+            console.log("撤销")
+        }
+    }
+
+    const handleRedo = () => {
+        if (historyIndex < history.length - 1) {
+            setHistoryIndex(historyIndex + 1)
+            // TODO: 恢复历史状态
+            console.log("重做")
+        }
+    }
+
+    const handleDeleteProject = async () => {
+        if (!projectId) return
+        
+        const confirmed = confirm('确定要删除当前项目吗？此操作无法撤销。')
+        if (!confirmed) return
+
+        try {
+            await fetch(`/api/projects/${projectId}`, {
+                method: 'DELETE'
+            })
+            router.push('/home')
+        } catch (error) {
+            console.error("删除项目失败:", error)
+        }
+    }
+
+    const handleNewProject = async () => {
+        try {
+            const response = await fetch('/api/projects', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: 'Untitled Project' })
+            })
+            const data = await response.json()
+            if (data.id) {
+                router.push(`/editor/${data.id}`)
+            }
+        } catch (error) {
+            console.error("创建项目失败:", error)
+        }
+    }
 
     // Updated image upload handler
     const handleImportImage = () => {
@@ -184,7 +232,7 @@ export function TopBar() {
                                 </span>
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem>
+                            <DropdownMenuItem onClick={handleNewProject}>
                                 <span className="flex items-center gap-2">
                                     <Plus className="w-4 h-4" />
                                     <span className="text-xs">新建项目</span>
@@ -208,14 +256,14 @@ export function TopBar() {
 
                             <DropdownMenuSeparator />
 
-                            <DropdownMenuItem onClick={handleUndo}>
+                            <DropdownMenuItem onClick={handleUndo} disabled={historyIndex <= 0}>
                                 <span className="flex items-center gap-2 flex-1">
                                     <Undo2 className="w-4 h-4" />
                                     <span className="text-xs">撤销</span>
                                 </span>
                                 <DropdownMenuShortcut>⌘ Z</DropdownMenuShortcut>
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={handleRedo}>
+                            <DropdownMenuItem onClick={handleRedo} disabled={historyIndex >= history.length - 1}>
                                 <span className="flex items-center gap-2 flex-1">
                                     <Redo2 className="w-4 h-4" />
                                     <span className="text-xs">重做</span>
