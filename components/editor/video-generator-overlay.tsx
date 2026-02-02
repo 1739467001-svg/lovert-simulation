@@ -197,27 +197,40 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
                         }}
                     />
 
-                    {/* 首帧/尾帧按钮 - 在输入框下方 */}
-                    <div className="relative h-[80px] mt-2 mb-2 ml-1 w-[160px] group cursor-pointer">
-                        {/* 尾帧 (Last Frame) - Stacked underneath -> Slides right */}
-                        <div className="absolute left-0 top-0 z-0 transition-all duration-300 ease-out 
-                                      group-hover:left-[80px] group-hover:top-0 group-hover:rotate-0 
-                                      left-4 top-1 rotate-[6deg]">
+                    {/* 首帧/尾帧按钮 - 根据 Tab 切换显示 */}
+                    {activeTab === 'frame' ? (
+                        <div className="relative h-[80px] mt-2 mb-2 ml-1 w-[160px] group cursor-pointer">
+                            {/* 尾帧 (Last Frame) - Stacked underneath -> Slides right */}
+                            <div className="absolute left-0 top-0 z-0 transition-all duration-300 ease-out 
+                                          group-hover:left-[80px] group-hover:top-0 group-hover:rotate-0 
+                                          left-4 top-1 rotate-[6deg]">
+                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">尾帧</span>
+                                </button>
+                            </div>
+                            {/* 首帧 (First Frame) - On top -> Stays left */}
+                            <div className="absolute left-0 top-0 z-10 transition-all duration-300 ease-out 
+                                          group-hover:rotate-0 
+                                          rotate-[-4deg]">
+                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">首帧</span>
+                                </button>
+                            </div>
+                        </div>
+                    ) : activeTab === 'motion' ? (
+                        <div className="flex items-center gap-3 mt-2 mb-2">
                             <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
                                 <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">尾帧</span>
+                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">视频</span>
                             </button>
-                        </div>
-                        {/* 首帧 (First Frame) - On top -> Stays left */}
-                        <div className="absolute left-0 top-0 z-10 transition-all duration-300 ease-out 
-                                      group-hover:rotate-0 
-                                      rotate-[-4deg]">
                             <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
                                 <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">首帧</span>
+                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">图片</span>
                             </button>
                         </div>
-                    </div>
+                    ) : null}
                 </div>
 
                 {/* 底部操作栏 */}

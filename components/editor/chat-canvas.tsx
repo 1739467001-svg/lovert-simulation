@@ -8,6 +8,7 @@ import { useAgentStore } from '@/lib/store/agent-store';
 import { GenFrameLayer } from './layers/gen-frame-layer';
 import { GeneratorOverlay } from './overlays/generator-overlay';
 import { VideoGeneratorOverlay } from './video-generator-overlay';
+import { ActiveGeneratorFrame } from './overlays/active-generator-frame';
 import { ContextMenu } from './context-menu';
 import { ContextToolbar, QuickEditTab } from './context-toolbar';
 import { LayerToolbar } from './layer-toolbar';
@@ -1018,8 +1019,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             addLayer({ type: 'text', x: canvasX - 50, y: canvasY - 10, text: 'Click to edit', fontSize: 20, fill: '#000000' });
         } else if (tool === 'video-generator') {
             // 创建视频生成框
-            const width = 1920;
-            const height = 1080;
+            const width = 1000;
+            const height = 1000;
             const newLayer = addLayer({
                 type: 'video_gen_frame',
                 x: canvasX - width / 2,
@@ -1038,6 +1039,29 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 selectLayer(newLayer.id);
             }
             // 切换回选择工具
+            setTool('select');
+        } else if (tool === 'generator') {
+            // Create Image Generator Frame
+            const width = 1024;
+            const height = 1024;
+            const newLayer = addLayer({
+                type: 'gen_frame',
+                x: canvasX - width / 2,
+                y: canvasY - height / 2,
+                width,
+                height,
+                fill: 'rgba(59, 130, 246, 0.05)',
+                stroke: '#3B82F6',
+                strokeWidth: 1,
+                rotation: 0,
+                scaleX: 1,
+                scaleY: 1
+            });
+            // Automatically select
+            if (newLayer) {
+                selectLayer(newLayer.id);
+            }
+            // Switch back to select
             setTool('select');
         }
     }, [tool, addLayer, selectLayer]);
@@ -1796,6 +1820,11 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             {/* HTML Overlays for selected gen_frame */}
             {layers.filter(l => l.type === 'gen_frame' && selectedIds.includes(l.id)).map(layer => (
                 <GeneratorOverlay key={`overlay-${layer.id}`} layerId={layer.id} />
+            ))}
+
+            {/* Active Generator Frame Content (Loading States) - for ALL gen_frame layers */}
+            {layers.filter(l => l.type === 'gen_frame' && l.genStatus === 'generating').map(layer => (
+                <ActiveGeneratorFrame key={`active-frame-${layer.id}`} layer={layer} />
             ))}
 
             {/* HTML Overlays for selected video_gen_frame */}

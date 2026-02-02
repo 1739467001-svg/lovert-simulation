@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useRef, useEffect, useState } from 'react';
-import { Rect, Group, Text as KonvaText, Image as KonvaImage, Transformer } from 'react-konva';
+import { Rect, Group, Text as KonvaText, Image as KonvaImage, Transformer, Path, Circle } from 'react-konva';
 import { useCanvasStore } from '@/lib/store/canvas-store';
 // Since we don't have react-konva-utils, we will implement floating overlay in the main Page using coordinates.
 // Here we just render the visual frame.
@@ -12,7 +12,7 @@ export const GenFrameLayer = ({ layer, isSelected, onSelect, onChange, onDragSta
     const trRef = useRef<any>(null);
     const [resultImage] = useImage(layer.genResultImage);
     const [refImage] = useImage(layer.genReferenceImage);
-    
+
     // 判断是视频还是图片生成器
     const isVideoGenerator = layer.type === 'video_gen_frame';
     const headerText = isVideoGenerator ? 'Video Generator' : 'Image Generator';
@@ -102,10 +102,10 @@ export const GenFrameLayer = ({ layer, isSelected, onSelect, onChange, onDragSta
                         <Rect
                             width={layer.width}
                             height={layer.height}
-                            fill={isVideoGenerator ? "#DBEAFE" : "#F9FAFB"}
+                            fill={isVideoGenerator ? "#DBEAFE" : "#E0F2FE"} // Light blue for image
                             cornerRadius={4}
                         />
-                        
+
                         {/* 视频播放图标（大） */}
                         {isVideoGenerator ? (
                             <Group x={layer.width / 2 - 40} y={layer.height / 2 - 40}>
@@ -118,17 +118,28 @@ export const GenFrameLayer = ({ layer, isSelected, onSelect, onChange, onDragSta
                                 />
                             </Group>
                         ) : (
-                            <KonvaText
-                                text={layer.genStatus === 'generating' ? "Generating..." : "AI Canvas"}
-                                x={0}
-                                y={layer.height / 2 - 10}
-                                width={layer.width}
-                                align="center"
-                                fontSize={20}
-                                fill="#94A3B8"
-                            />
+                            // Image Icon Placeholder
+                            <Group
+                                x={layer.width / 2 - 40}
+                                y={layer.height / 2 - 40}
+                                scaleX={4}
+                                scaleY={4}
+                            >
+                                {/* Simple Image Icon Path (Mountains/Sun) */}
+                                <Path
+                                    data="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"
+                                    fill="#BFDBFE" // Lighter blue/gray
+                                    stroke="transparent"
+                                />
+                                <Circle
+                                    x={6.5}
+                                    y={6.5}
+                                    radius={1.5}
+                                    fill="#BFDBFE"
+                                />
+                            </Group>
                         )}
-                        
+
                         {layer.genReferenceImage && (
                             <KonvaImage
                                 image={refImage}
