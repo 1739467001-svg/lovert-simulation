@@ -67,7 +67,7 @@ export function TopBar() {
 
     const handleDeleteProject = async () => {
         if (!projectId) return
-        
+
         const confirmed = confirm('确定要删除当前项目吗？此操作无法撤销。')
         if (!confirmed) return
 
@@ -110,6 +110,7 @@ export function TopBar() {
         const url = URL.createObjectURL(file)
         addLayer({
             type: 'image',
+            name: `导入图片 ${new Date().toLocaleTimeString()}`,
             x: 100,
             y: 100,
             width: 300,
@@ -307,10 +308,10 @@ export function TopBar() {
             </div>
 
             {/* Right - Zoom Controls + AI Button */}
-            <div 
+            <div
                 className="flex items-center gap-3 transition-all duration-300"
-                style={{ 
-                    marginRight: expandSidebar ? '416px' : '0px' 
+                style={{
+                    marginRight: expandSidebar ? '416px' : '0px'
                 }}
             >
                 {/* Zoom Controls - Always visible */}

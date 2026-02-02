@@ -9,7 +9,8 @@ import {
     Type,
     Expand,
     Sparkles,
-    Image as ImageIcon
+    Image as ImageIcon,
+    Merge
 } from "lucide-react"
 import { AIEditDialog } from "./ai-edit-dialog"
 import { UpscaleDialog } from "./upscale-dialog"
@@ -151,10 +152,10 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                             )}
                             label="栅格化"
                             onClick={() => {
-                                const { 
-                                    setMockupState, 
-                                    setMockupTargetId, 
-                                    setMockupElements, 
+                                const {
+                                    setMockupState,
+                                    setMockupTargetId,
+                                    setMockupElements,
                                     setMockupAppliedLayerId,
                                     setMockupDesignId,
                                     mockupAppliedLayerId,
@@ -162,7 +163,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                                     layers,
                                     updateLayer
                                 } = useCanvasStore.getState()
-                                
+
                                 // 如果已经应用了 Mockup，恢复原始图像
                                 if (mockupAppliedLayerId) {
                                     const appliedLayer = layers.find(l => l.id === mockupAppliedLayerId)
@@ -173,13 +174,13 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                                             mockupOriginalSrc: undefined
                                         })
                                     }
-                                    
+
                                     // 显示设计图层
                                     if (mockupDesignId) {
                                         updateLayer(mockupDesignId, { visible: true })
                                     }
                                 }
-                                
+
                                 // 退出 Mockup 模式
                                 setMockupState('idle')
                                 setMockupTargetId(null)
@@ -193,6 +194,18 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                 ) : (
                     // 正常模式：显示所有工具
                     <>
+                        {/* Merge Layers (Multiple Selection) */}
+                        {selectedIds.length > 1 && (
+                            <ContextButton
+                                icon={Merge}
+                                label="合并图层"
+                                onClick={() => {
+                                    const { mergeLayers } = useCanvasStore.getState()
+                                    mergeLayers(selectedIds)
+                                }}
+                            />
+                        )}
+
                         {/* HD 放大 */}
                         <ContextButton
                             icon={HDIcon}
@@ -216,36 +229,36 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                             label="Mockup"
                             onClick={async () => {
                                 if (selectedIds.length > 0) {
-                                    const { 
-                                        setMockupTargetId, 
-                                        setMockupState, 
-                                        loadMockupElements, 
-                                        updateLayer, 
-                                        layers, 
+                                    const {
+                                        setMockupTargetId,
+                                        setMockupState,
+                                        loadMockupElements,
+                                        updateLayer,
+                                        layers,
                                         setMockupDepthData,
                                         mockupAppliedLayerId,
                                         applyMockup,
                                         mockupDesignId
                                     } = useCanvasStore.getState()
-                                    
+
                                     // 如果已经应用了 Mockup，点击"Mock up"按钮触发 AI 生成
                                     if (mockupAppliedLayerId && mockupDesignId) {
                                         console.log('[Mockup] Triggering AI generation...')
                                         setMockupState('processing')
                                         updateLayer(mockupAppliedLayerId, { genStatus: 'generating' })
-                                        
+
                                         // 调用 AI 生成 API
                                         await applyMockup(mockupDesignId, mockupAppliedLayerId)
-                                        
+
                                         updateLayer(mockupAppliedLayerId, { genStatus: 'idle' })
                                         return
                                     }
-                                    
+
                                     // 首次点击：设置为 ready 状态，显示"拖动设计图到图片上"
                                     setMockupTargetId(selectedIds[0])
                                     setMockupState('ready')
                                     updateLayer(selectedIds[0], { genStatus: 'idle' })
-                                    
+
                                     // 后台加载元素检测（不阻塞 UI）
                                     loadMockupElements(selectedIds[0]).catch(err => {
                                         console.warn('[Mockup] Element detection failed:', err)

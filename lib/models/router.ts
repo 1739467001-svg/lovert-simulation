@@ -20,12 +20,12 @@ export class ModelRouter {
         if (process.env.ALIBABA_CLOUD_ACCESS_KEY_ID) {
             this.providers.set('alibaba', new AlibabaProvider())
         }
-        
+
         // Google Gemini 3 Pro Image (Nano Banana Pro) - 优先使用
         if (process.env.GOOGLE_GEMINI_API_KEY) {
             this.providers.set('google-gemini', new GoogleGeminiProvider())
         }
-        
+
         // Newcoin (OpenAI Compatible) provider - 备用
         if (process.env.NEWCOIN_API_KEY) {
             this.providers.set('newcoin', new OpenAICompatibleProvider({
@@ -35,7 +35,7 @@ export class ModelRouter {
                 providerName: 'Newcoin (Gemini 3)'
             }))
         }
-        
+
         this.providers.set('dashscope', new OpenAICompatibleProvider({
             baseUrl: process.env.DASHSCOPE_API_URL ? `${process.env.DASHSCOPE_API_URL}/compatible-mode` : 'https://dashscope.aliyuncs.com/compatible-mode',
             apiKey: process.env.DASHSCOPE_API_KEY || '',
@@ -83,11 +83,21 @@ export class ModelRouter {
                 throw new Error('Google Imagen not yet implemented. Please use Replicate or OpenAI.')
 
             case ModelType.ALIBABA_TONGYI:
+
             case ModelType.ALIBABA_QWEN_MAX:
+            case ModelType.ALIBABA_QWEN_EDIT:
                 if (!this.providers.has('alibaba')) {
                     throw new Error('Alibaba Cloud credentials not configured. Please add ALIBABA_CLOUD_ACCESS_KEY_ID to .env.local')
                 }
-                const alibabaOptions = { ...options, model: modelType === ModelType.ALIBABA_QWEN_MAX ? (process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max') : (process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v1') }
+
+                let aliModel = process.env.ALIBABA_MODEL_IMAGE_WANX || 'wanx-v1'
+                if (modelType === ModelType.ALIBABA_QWEN_MAX) {
+                    aliModel = process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max'
+                } else if (modelType === ModelType.ALIBABA_QWEN_EDIT) {
+                    aliModel = 'qwen-image-edit-max'
+                }
+
+                const alibabaOptions = { ...options, model: aliModel }
 
                 return await this.providers.get('alibaba').generate(prompt, alibabaOptions)
 
@@ -145,7 +155,7 @@ export class ModelRouter {
             available.push(ModelType.OPENAI_DALLE3)
         }
         if (this.providers.has('alibaba')) {
-            available.push(ModelType.ALIBABA_TONGYI, ModelType.ALIBABA_QWEN_MAX)
+            available.push(ModelType.ALIBABA_TONGYI, ModelType.ALIBABA_QWEN_MAX, ModelType.ALIBABA_QWEN_EDIT)
         }
         if (this.providers.has('google-gemini') || this.providers.has('newcoin')) {
             available.push(ModelType.NEWCOIN_GEMINI)

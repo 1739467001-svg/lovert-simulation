@@ -11,9 +11,22 @@ declare global {
 
 export type LayerType = 'rect' | 'circle' | 'text' | 'image' | 'video' | 'path' | 'gen_frame' | 'video_gen_frame' | 'triangle' | 'star' | 'group'
 
+export interface Marker {
+    id: string
+    x: number // Global canvas x
+    y: number // Global canvas y
+    number: number
+    previewUrl?: string
+    layerId?: string // 关联的图层 ID
+    relX?: number // Relative to layer's x (0-1 ratio)
+    relY?: number // Relative to layer's y (0-1 ratio)
+    description?: string // 🔥 AI 分析的标记位置内容描述
+    isAnalyzing?: boolean // 🔥 是否正在分析中
+}
+
 export interface CanvasLayer {
     id: string
-    type: LayerType
+    type: 'rect' | 'circle' | 'image' | 'text' | 'video' | 'triangle' | 'star' | 'group' | 'gen_frame' | 'video_gen_frame' | 'path'
     x: number
     y: number
     width?: number
@@ -32,6 +45,7 @@ export interface CanvasLayer {
     stroke?: string
     strokeWidth?: number
     opacity?: number
+    blendMode?: string
     rotation?: number
     text?: string
     fontSize?: number
@@ -57,6 +71,7 @@ export interface CanvasLayer {
     // Group Properties
     children?: string[] // IDs of child layers
     parentId?: string // ID of parent group
+    collapsed?: boolean // For UI state
 
     // Generation Frame Properties
     genStatus?: 'idle' | 'analyzing' | 'generating' | 'success'
@@ -70,13 +85,35 @@ export interface CanvasLayer {
     ocrText?: string
     ocrRotation?: number
     ocrStyle?: string
-    ocrRotation?: number
-    ocrStyle?: string
     lineHeight?: number
     name?: string
 
     // Mockup State
     mockupOriginalSrc?: string // The original clean base image before any fusion
+
+    // P1: Layer Effects
+    effects?: LayerEffect[]
+}
+
+export interface LayerEffect {
+    id: string
+    type: 'dropShadow' | 'stroke' | 'outerGlow' | 'innerShadow' | 'innerGlow' | 'bevel'
+    isEnabled: boolean
+    params: {
+        // Shared params
+        color?: string
+        blur?: number
+        offsetX?: number
+        offsetY?: number
+        opacity?: number
+
+        // Stroke & Bevel
+        size?: number
+
+        // Bevel specific
+        highlightColor?: string
+        shadowColor?: string
+    }
 }
 
 interface CanvasState {
@@ -85,7 +122,7 @@ interface CanvasState {
     tool: 'select' | 'hand' | 'mark' | 'rect' | 'circle' | 'triangle' | 'star' |
     'text-rect' | 'text-circle' | 'text-bubble' | 'text-arrow' | 'text-other' |
     'text' | 'pencil' | 'pen' | 'generator' | 'video-generator' |
-    'new' | 'upload-image' | 'upload-video' | 'smart-board'
+    'new' | 'upload-image' | 'upload-video' | 'smart-board' | 'text-arrow-left'
 
     zoom: number
     stagePos: { x: number; y: number } // Canvas stage position offset
@@ -99,6 +136,19 @@ interface CanvasState {
     explodingOriginalId: string | null // ID of the original layer being exploded
     explodedLayerIds: string[] // IDs of the new layers created
 
+    // Marking Tool
+    markers: Marker[]
+    addMarker: (x: number, y: number, previewUrl?: string, layerId?: string) => void
+    updateMarker: (id: string, attrs: Partial<Marker>) => void
+    removeMarker: (id: string) => void
+    clearMarkers: () => void
+
+    // Snapshot mechanism
+    snapshotRequest: number
+    canvasSnapshot: string | null
+    requestSnapshot: () => void
+    setCanvasSnapshot: (url: string | null) => void
+
     // Actions
     setProjectId: (id: string) => void
     setStagePos: (pos: { x: number; y: number }) => void
@@ -106,6 +156,7 @@ interface CanvasState {
     addLayer: (layer: Omit<CanvasLayer, 'id' | 'visible' | 'locked'>) => CanvasLayer
     updateLayer: (id: string, attrs: Partial<CanvasLayer>) => void
     removeLayer: (id: string) => void
+    setLayers: (layers: CanvasLayer[]) => void
     selectLayer: (id: string | null, multi?: boolean) => void
     setTool: (tool: CanvasState['tool']) => void
     setZoom: (zoom: number) => void
@@ -136,6 +187,11 @@ interface CanvasState {
     isMerging: boolean
     mergeLayers: (ids: string[]) => void
     finishMerge: (newLayout: CanvasLayer) => void
+
+    // Group Layers
+    createGroup: (ids: string[]) => void
+    ungroupLayer: (groupId: string) => void
+    toggleGroupCollapse: (groupId: string) => void
 
     // Group Layers
     groupLayers: (ids: string[]) => void
@@ -205,6 +261,130 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     explodedLayerIds: [],
     isMerging: false,
 
+    // Group Actions Implementation
+    createGroup: (ids: string[]) => set((state) => {
+        if (ids.length === 0) return state
+
+        const parentId = uuidv4()
+        const firstLayer = state.layers.find(l => l.id === ids[0])
+        const groupLayer: CanvasLayer = {
+            id: parentId,
+            type: 'group',
+            name: 'Group',
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            visible: true,
+            locked: false,
+            collapsed: false,
+            children: ids,
+            opacity: 1,
+            blendMode: 'source-over'
+        }
+
+        // Update children to reference parent
+        const updatedLayers = state.layers.map(layer => {
+            if (ids.includes(layer.id)) {
+                return { ...layer, parentId }
+            }
+            return layer
+        })
+
+        // Insert group layer
+        // Ideally we should insert it at the position of the top-most selected layer
+        // But for now appending is fine, or finding the max index
+        // Let's simplified: add group layer, keep children in place but they will be rendered inside group?
+        // Actually for Konva Group, children need to be logically structured.
+        // But our store is flat. The renderer will handle hierarchy.
+
+        return {
+            layers: [...updatedLayers, groupLayer],
+            selectedIds: [parentId] // Select the new group
+        }
+    }),
+
+    ungroupLayer: (groupId: string) => set((state) => {
+        const group = state.layers.find(l => l.id === groupId)
+        if (!group || group.type !== 'group') return state
+
+        const groupX = group.x || 0
+        const groupY = group.y || 0
+
+        // Remove parentId from children and apply group offset
+        const updatedLayers = state.layers.map(layer => {
+            if (layer.parentId === groupId) {
+                return {
+                    ...layer,
+                    parentId: undefined,
+                    x: layer.x + groupX,
+                    y: layer.y + groupY
+                }
+            }
+            return layer
+        }).filter(layer => layer.id !== groupId) // Remove group layer
+
+        return {
+            layers: updatedLayers,
+            selectedIds: group.children || [] // Select children
+        }
+    }),
+
+    toggleGroupCollapse: (groupId: string) => set((state) => ({
+        layers: state.layers.map(l =>
+            l.id === groupId
+                ? { ...l, collapsed: !l.collapsed }
+                : l
+        )
+    })),
+
+
+    // Marking Tool
+    markers: [],
+    addMarker: (x: number, y: number, previewUrl?: string, layerId?: string) => set((state) => {
+        const nextNumber = state.markers.length > 0
+            ? Math.max(...state.markers.map(m => m.number)) + 1
+            : 1;
+
+        let relX: number | undefined;
+        let relY: number | undefined;
+
+        if (layerId) {
+            const layer = state.layers.find(l => l.id === layerId);
+            if (layer && layer.width && layer.height) {
+                // 🔥 使用相对比例值 (0-1)，而不是绝对像素值
+                relX = (x - layer.x) / layer.width;
+                relY = (y - layer.y) / layer.height;
+            }
+        }
+
+        return {
+            markers: [...state.markers, {
+                id: uuidv4(),
+                x,
+                y,
+                number: nextNumber,
+                previewUrl,
+                layerId,
+                relX,
+                relY
+            }]
+        };
+    }),
+    updateMarker: (id: string, attrs: Partial<Marker>) => set((state) => ({
+        markers: state.markers.map(m => m.id === id ? { ...m, ...attrs } : m)
+    })),
+    removeMarker: (id: string) => set((state) => ({
+        markers: state.markers.filter(m => m.id !== id)
+    })),
+    clearMarkers: () => set({ markers: [] }),
+
+    // Snapshot mechanism
+    snapshotRequest: 0,
+    canvasSnapshot: null,
+    requestSnapshot: () => set({ snapshotRequest: Date.now(), canvasSnapshot: null }),
+    setCanvasSnapshot: (url) => set({ canvasSnapshot: url }),
+
     // Mockup Interaction
     mockupState: 'idle',
     mockupTargetId: null,
@@ -233,10 +413,10 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     setMockupDepthData: (data) => set({ mockupDepthData: data }),
     setMockupHoveredElementId: (id) => set({ mockupHoveredElementId: id }),
     setMockupPreviewPosition: (pos) => set({ mockupPreviewPosition: pos }),
-    
+
     cancelMockupPreview: () => {
         const { mockupAppliedLayerId, mockupDesignId, layers } = get()
-        
+
         // 如果已经应用了 Mockup，恢复原始图像
         if (mockupAppliedLayerId) {
             const appliedLayer = layers.find(l => l.id === mockupAppliedLayerId)
@@ -246,14 +426,14 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                         l.id === mockupAppliedLayerId
                             ? { ...l, src: l.mockupOriginalSrc, mockupOriginalSrc: undefined }
                             : l.id === mockupDesignId
-                            ? { ...l, visible: true } // 显示设计图层
-                            : l
+                                ? { ...l, visible: true } // 显示设计图层
+                                : l
                     )
                 }))
             }
         }
-        
-        set({ 
+
+        set({
             mockupState: 'mockup_mode',
             mockupAppliedLayerId: null,
             mockupDesignId: null,
@@ -262,18 +442,18 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
             mockupRealtimePreviewUrl: null
         })
     },
-    
+
     /**
      * 实时更新 Mockup 位置（拖动时调用）
      */
     updateMockupPosition: async (designLayerId: string, targetLayerId: string, elementId?: string) => {
         const designLayer = get().layers.find(l => l.id === designLayerId)
         const targetLayer = get().layers.find(l => l.id === targetLayerId)
-        
+
         if (!designLayer || !targetLayer) return
-        
+
         console.log('[Mockup] Updating position, re-applying mockup...')
-        
+
         // 恢复目标图层的原始图像（如果有保存）
         if (targetLayer.mockupOriginalSrc) {
             set((state) => ({
@@ -284,7 +464,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                 )
             }))
         }
-        
+
         // 显示设计图层（用于重新应用）
         set((state) => ({
             layers: state.layers.map(l =>
@@ -293,11 +473,11 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     : l
             )
         }))
-        
+
         // 重新应用 Mockup
         await get().applyMockup(designLayerId, targetLayerId, elementId)
     },
-    
+
     /**
      * 更新实时预览（已删除，不再使用）
      */
@@ -305,28 +485,28 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         // 功能已删除，保留空函数以避免破坏现有调用
         console.log('[Mockup] Realtime preview is disabled')
     },
-    
+
     loadMockupElements: async (targetLayerId: string) => {
         const targetLayer = get().layers.find(l => l.id === targetLayerId)
         if (!targetLayer || targetLayer.type !== 'image' || !targetLayer.src) {
             console.error('Invalid target layer for element detection')
             return
         }
-        
+
         try {
             console.log('[Mockup] Calling Gemini Vision to detect surfaces...')
-            
+
             // 调用 Mockup Detect API（使用 Gemini Vision）
             const response = await fetch('/api/v1/mockup/detect', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    imageUrl: targetLayer.src 
+                body: JSON.stringify({
+                    imageUrl: targetLayer.src
                 })
             })
-            
+
             const data = await response.json()
-            
+
             if (data.success && data.elements && data.elements.length > 0) {
                 set({ mockupElements: data.elements })
                 console.log('[Mockup] Detected elements:', data.elements)
@@ -357,31 +537,31 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
             })
         }
     },
-    
+
     applyMockup: async (designLayerId: string, targetLayerId: string, elementId?: string) => {
         const designLayer = get().layers.find(l => l.id === designLayerId)
         const targetLayer = get().layers.find(l => l.id === targetLayerId)
-        
+
         if (!designLayer || !targetLayer || designLayer.type !== 'image' || targetLayer.type !== 'image') {
             console.error('Invalid layers for mockup')
             return
         }
-        
+
         if (!designLayer.src || !targetLayer.src) {
             console.error('Missing image sources')
             return
         }
-        
+
         // 设置处理状态
         set({ mockupState: 'processing' })
-        
+
         try {
             // 获取目标元素
             let targetElement = null
             if (elementId) {
                 targetElement = get().mockupElements.find(e => e.id === elementId)
             }
-            
+
             if (!targetElement) {
                 targetElement = {
                     id: 'default',
@@ -391,10 +571,10 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     confidence: 1.0
                 }
             }
-            
+
             console.log('[Mockup] Applying to element:', targetElement.name)
             console.log('[Mockup] Design position:', { x: designLayer.x, y: designLayer.y, w: designLayer.width, h: designLayer.height })
-            
+
             // 使用生产级 API
             const response = await fetch('/api/v1/mockup/generate', {
                 method: 'POST',
@@ -410,18 +590,18 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     }
                 })
             })
-            
+
             const data = await response.json()
-            
+
             if (!data.success) {
                 throw new Error(data.error || 'Mockup generation failed')
             }
-            
+
             console.log(`[Mockup] Completed in ${data.result.processingTime}ms`)
-            
+
             // 删除旧的 Mockup 结果图层（如果存在）
             const oldAppliedId = get().mockupAppliedLayerId
-            
+
             // 直接更新目标图层为 Mockup 结果（不创建新图层）
             set((state) => ({
                 layers: state.layers
@@ -450,40 +630,40 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                 mockupState: 'applied', // 设置为 applied 状态，显示"将图片拖放到这里"
                 mockupDesignId: designLayerId
             }))
-            
+
             console.log('[Mockup] Applied successfully! Only one result layer visible.')
             console.log('[Mockup] Design layer hidden, can be shown again by clicking "取消" to adjust.')
-            
+
         } catch (error) {
             console.error('[Mockup] Failed:', error)
-            
+
             // 降级到客户端合成
             console.log('[Mockup] Using fallback client-side composition...')
-            
+
             try {
                 const canvas = document.createElement('canvas')
                 const ctx = canvas.getContext('2d')!
-                
+
                 // 加载目标图像
                 const targetImg = new Image()
                 targetImg.crossOrigin = 'anonymous'
-                
+
                 await new Promise((resolve, reject) => {
                     targetImg.onload = resolve
                     targetImg.onerror = reject
-                    targetImg.src = targetLayer.src!.startsWith('http') 
-                        ? `/api/image-proxy?url=${encodeURIComponent(targetLayer.src!)}` 
+                    targetImg.src = targetLayer.src!.startsWith('http')
+                        ? `/api/image-proxy?url=${encodeURIComponent(targetLayer.src!)}`
                         : targetLayer.src!
                 })
-                
+
                 canvas.width = targetImg.width
                 canvas.height = targetImg.height
                 ctx.drawImage(targetImg, 0, 0)
-                
+
                 // 加载设计图
                 const designImg = new Image()
                 designImg.crossOrigin = 'anonymous'
-                
+
                 await new Promise((resolve, reject) => {
                     designImg.onload = resolve
                     designImg.onerror = reject
@@ -491,37 +671,37 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                         ? `/api/image-proxy?url=${encodeURIComponent(designLayer.src!)}`
                         : designLayer.src!
                 })
-                
+
                 // 计算相对位置
                 const relX = (designLayer.x - targetLayer.x) / targetImg.width
                 const relY = (designLayer.y - targetLayer.y) / targetImg.height
                 const relW = (designLayer.width || 0) / targetImg.width
                 const relH = (designLayer.height || 0) / targetImg.height
-                
+
                 const x = relX * canvas.width
                 const y = relY * canvas.height
                 const w = relW * canvas.width
                 const h = relH * canvas.height
-                
+
                 // 绘制设计图
                 ctx.save()
                 ctx.globalCompositeOperation = 'multiply'
                 ctx.globalAlpha = 0.95
                 ctx.drawImage(designImg, x, y, w, h)
                 ctx.restore()
-                
+
                 const resultDataUrl = canvas.toDataURL('image/png')
-                
+
                 // 创建 Mockup 结果图层
                 const mockupResultId = `mockup-result-${Date.now()}`
-                
+
                 const oldAppliedId = get().mockupAppliedLayerId
                 if (oldAppliedId) {
                     set((state) => ({
                         layers: state.layers.filter(l => l.id !== oldAppliedId)
                     }))
                 }
-                
+
                 set((state) => ({
                     layers: [
                         ...state.layers,
@@ -548,19 +728,19 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     mockupState: 'applied',  // 设置为 applied 状态
                     mockupDesignId: designLayerId
                 }))
-                
+
                 // 隐藏设计图层（已融合到结果中）
                 set((state) => ({
                     layers: state.layers.map(l =>
-                        l.id === designLayerId 
+                        l.id === designLayerId
                             ? { ...l, visible: false }  // 完全隐藏
                             : l
                     ),
                     selectedIds: []  // 取消所有选中，移除蓝色边框
                 }))
-                
+
                 console.log('[Mockup] Fallback applied successfully')
-                
+
             } catch (fallbackError) {
                 console.error('[Mockup] Fallback also failed:', fallbackError)
                 set({ mockupState: 'mockup_mode' })
@@ -605,6 +785,8 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         layers: state.layers.filter((l) => l.id !== id),
         selectedIds: state.selectedIds.filter((sid) => sid !== id)
     })),
+
+    setLayers: (layers) => set({ layers }),
 
     selectLayer: (id, multi = false) => set((state) => {
         if (id === null) return { selectedIds: [] }
@@ -1177,7 +1359,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
 
         const { layers } = get()
         const groupLayers = layers.filter(l => ids.includes(l.id))
-        
+
         // 计算组的边界
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
         groupLayers.forEach(layer => {
@@ -1188,7 +1370,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         })
 
         const groupId = uuidv4()
-        
+
         set((state) => ({
             layers: [
                 ...state.layers.filter(l => !ids.includes(l.id)),
@@ -1213,7 +1395,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     ungroupLayers: (groupId: string) => {
         const { layers } = get()
         const group = layers.find(l => l.id === groupId)
-        
+
         if (!group || group.type !== 'group') return
 
         set((state) => ({
@@ -1224,384 +1406,6 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         }))
     },
 
-    // Mockup Interaction
-    mockupState: 'idle',
-    mockupTargetId: null,
-    mockupDesignId: null,
-    mockupAppliedLayerId: null,
-    mockupConfig: {
-        material: 'auto',
-        quality: 'standard',
-        autoDetect: true,
-        customPrompt: ''
-    },
-    mockupElements: [],
-    mockupHoveredElementId: null,
-    mockupPreviewPosition: null,
-    setMockupState: (state) => set({ mockupState: state }),
-    setMockupTargetId: (id) => set({ mockupTargetId: id }),
-    setMockupDesignId: (id) => set({ mockupDesignId: id }),
-    setMockupAppliedLayerId: (id) => set({ mockupAppliedLayerId: id }),
-    setMockupConfig: (config) => set((state) => ({
-        mockupConfig: { ...state.mockupConfig, ...config }
-    })),
-    setMockupElements: (elements) => set({ mockupElements: elements }),
-    setMockupHoveredElementId: (id) => set({ mockupHoveredElementId: id }),
-    setMockupPreviewPosition: (pos) => set({ mockupPreviewPosition: pos }),
-    
-    cancelMockupPreview: () => {
-        set({ 
-            mockupState: 'mockup_mode',
-            mockupDesignId: null,
-            mockupHoveredElementId: null,
-            mockupPreviewPosition: null
-        })
-    },
-    
-    /**
-     * 加载 Mockup 元素（表面检测）
-     */
-    loadMockupElements: async (targetLayerId: string) => {
-        const targetLayer = get().layers.find(l => l.id === targetLayerId)
-        
-        if (!targetLayer || targetLayer.type !== 'image' || !targetLayer.src) {
-            console.error('Invalid target layer for mockup')
-            return
-        }
-        
-        console.log('[Mockup] Loading elements for:', targetLayer.src)
-        
-        // 设置加载状态
-        set({ mockupState: 'processing' })
-        
-        // 更新图层状态为分析中
-        set((state) => ({
-            layers: state.layers.map(l => 
-                l.id === targetLayerId 
-                    ? { ...l, genStatus: 'analyzing' as const, genPrompt: 'AI 正在分析图片表面...' }
-                    : l
-            )
-        }))
-        
-        try {
-            // 调用 AI 表面检测 API
-            const response = await fetch('/api/v1/mockup/detect', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    imageUrl: targetLayer.src
-                })
-            })
-            
-            const data = await response.json()
-            
-            if (data.success && data.elements) {
-                console.log(`[Mockup] Detected ${data.elements.length} elements`)
-                set({ 
-                    mockupElements: data.elements,
-                    mockupState: 'mockup_mode'
-                })
-                
-                // 更新图层状态为成功
-                set((state) => ({
-                    layers: state.layers.map(l => 
-                        l.id === targetLayerId 
-                            ? { ...l, genStatus: 'success' as const, genPrompt: `检测到 ${data.elements.length} 个可贴合区域` }
-                            : l
-                    )
-                }))
-            } else {
-                // 降级：使用整个图片作为默认元素
-                console.log('[Mockup] Using default element (whole image)')
-                set({
-                    mockupElements: [{
-                        id: 'default',
-                        type: 'area' as const,
-                        name: '整个图片',
-                        boundingBox: { x: 0, y: 0, width: 1, height: 1 },
-                        confidence: 1.0
-                    }],
-                    mockupState: 'mockup_mode'
-                })
-                
-                // 更新图层状态
-                set((state) => ({
-                    layers: state.layers.map(l => 
-                        l.id === targetLayerId 
-                            ? { ...l, genStatus: 'success' as const, genPrompt: '使用整个图片作为贴合区域' }
-                            : l
-                    )
-                }))
-            }
-        } catch (error) {
-            console.error('[Mockup] Element detection failed:', error)
-            
-            // 降级：使用整个图片
-            set({
-                mockupElements: [{
-                    id: 'default',
-                    type: 'area' as const,
-                    name: '整个图片',
-                    boundingBox: { x: 0, y: 0, width: 1, height: 1 },
-                    confidence: 1.0
-                }],
-                mockupState: 'mockup_mode'
-            })
-            
-            // 更新图层状态为失败
-            set((state) => ({
-                layers: state.layers.map(l => 
-                    l.id === targetLayerId 
-                        ? { ...l, genStatus: 'idle' as const, genPrompt: '检测失败，使用默认区域' }
-                        : l
-                )
-            }))
-        }
-    },
-    
-    /**
-     * 实时更新 Mockup 位置（拖动时调用）
-     */
-    updateMockupPosition: async (designLayerId: string, targetLayerId: string, elementId?: string) => {
-        const designLayer = get().layers.find(l => l.id === designLayerId)
-        const targetLayer = get().layers.find(l => l.id === targetLayerId)
-        
-        if (!designLayer || !targetLayer) return
-        
-        // 如果已经有应用的 Mockup 图层，删除它
-        const appliedLayerId = get().mockupAppliedLayerId
-        if (appliedLayerId) {
-            set((state) => ({
-                layers: state.layers.filter(l => l.id !== appliedLayerId)
-            }))
-        }
-        
-        // 重新应用 Mockup
-        await get().applyMockup(designLayerId, targetLayerId, elementId)
-    },
-    
-    applyMockup: async (designLayerId: string, targetLayerId: string, elementId?: string) => {
-        const designLayer = get().layers.find(l => l.id === designLayerId)
-        const targetLayer = get().layers.find(l => l.id === targetLayerId)
-        
-        if (!designLayer || !targetLayer || designLayer.type !== 'image' || targetLayer.type !== 'image') {
-            console.error('Invalid layers for mockup')
-            return
-        }
-        
-        if (!designLayer.src || !targetLayer.src) {
-            console.error('Missing image sources')
-            return
-        }
-        
-        // 设置处理状态
-        set({ mockupState: 'processing' })
-        
-        try {
-            // 获取目标元素
-            let targetElement = null
-            if (elementId) {
-                targetElement = get().mockupElements.find(e => e.id === elementId)
-            }
-            
-            if (!targetElement) {
-                targetElement = {
-                    id: 'default',
-                    type: 'area' as const,
-                    name: '整个图片',
-                    boundingBox: { x: 0, y: 0, width: 1, height: 1 },
-                    confidence: 1.0
-                }
-            }
-            
-            console.log('[Mockup] Applying to element:', targetElement.name)
-            console.log('[Mockup] Design position:', { x: designLayer.x, y: designLayer.y, w: designLayer.width, h: designLayer.height })
-            
-            // 使用生产级 API
-            const response = await fetch('/api/v1/mockup/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    targetImage: targetLayer.src,
-                    designImage: designLayer.src,
-                    element: targetElement,
-                    options: {
-                        quality: 'high',
-                        style: 'realistic',
-                        lighting: 'auto'
-                    }
-                })
-            })
-            
-            const data = await response.json()
-            
-            if (!data.success) {
-                throw new Error(data.error || 'Mockup generation failed')
-            }
-            
-            console.log(`[Mockup] Completed in ${data.result.processingTime}ms`)
-            
-            // 创建新的 Mockup 结果图层（覆盖在目标图层上）
-            const mockupResultId = `mockup-result-${Date.now()}`
-            
-            // 删除旧的 Mockup 结果图层（如果存在）
-            const oldAppliedId = get().mockupAppliedLayerId
-            if (oldAppliedId) {
-                set((state) => ({
-                    layers: state.layers.filter(l => l.id !== oldAppliedId)
-                }))
-            }
-            
-            // 添加新的 Mockup 结果图层
-            set((state) => ({
-                layers: [
-                    ...state.layers,
-                    {
-                        id: mockupResultId,
-                        type: 'image' as const,
-                        src: data.result.imageUrl,
-                        x: targetLayer.x,
-                        y: targetLayer.y,
-                        width: targetLayer.width,
-                        height: targetLayer.height,
-                        scaleX: 1,
-                        scaleY: 1,
-                        rotation: 0,
-                        visible: true,
-                        locked: false,
-                        opacity: 1,
-                        genStatus: 'idle' as const,
-                        name: 'Mockup Result'
-                    }
-                ],
-                mockupAppliedLayerId: mockupResultId,
-                mockupState: 'applied',
-                mockupDesignId: designLayerId
-            }))
-            
-            // 隐藏设计图层（已融合到结果中）
-            set((state) => ({
-                layers: state.layers.map(l =>
-                    l.id === designLayerId 
-                        ? { ...l, visible: false }  // 完全隐藏
-                        : l
-                ),
-                selectedIds: []  // 取消所有选中，移除蓝色边框
-            }))
-            
-            console.log('[Mockup] Applied successfully! Only result layer visible.')
-            
-        } catch (error) {
-            console.error('[Mockup] Failed:', error)
-            
-            // 降级到客户端合成
-            console.log('[Mockup] Using fallback client-side composition...')
-            
-            try {
-                const canvas = document.createElement('canvas')
-                const ctx = canvas.getContext('2d')!
-                
-                // 加载目标图像
-                const targetImg = new Image()
-                targetImg.crossOrigin = 'anonymous'
-                
-                await new Promise((resolve, reject) => {
-                    targetImg.onload = resolve
-                    targetImg.onerror = reject
-                    targetImg.src = targetLayer.src!.startsWith('http') 
-                        ? `/api/image-proxy?url=${encodeURIComponent(targetLayer.src!)}` 
-                        : targetLayer.src!
-                })
-                
-                canvas.width = targetImg.width
-                canvas.height = targetImg.height
-                ctx.drawImage(targetImg, 0, 0)
-                
-                // 加载设计图
-                const designImg = new Image()
-                designImg.crossOrigin = 'anonymous'
-                
-                await new Promise((resolve, reject) => {
-                    designImg.onload = resolve
-                    designImg.onerror = reject
-                    designImg.src = designLayer.src!.startsWith('http')
-                        ? `/api/image-proxy?url=${encodeURIComponent(designLayer.src!)}`
-                        : designLayer.src!
-                })
-                
-                // 计算相对位置
-                const relX = (designLayer.x - targetLayer.x) / targetImg.width
-                const relY = (designLayer.y - targetLayer.y) / targetImg.height
-                const relW = (designLayer.width || 0) / targetImg.width
-                const relH = (designLayer.height || 0) / targetImg.height
-                
-                const x = relX * canvas.width
-                const y = relY * canvas.height
-                const w = relW * canvas.width
-                const h = relH * canvas.height
-                
-                // 绘制设计图
-                ctx.save()
-                ctx.globalCompositeOperation = 'multiply'
-                ctx.globalAlpha = 0.95
-                ctx.drawImage(designImg, x, y, w, h)
-                ctx.restore()
-                
-                const resultDataUrl = canvas.toDataURL('image/png')
-                
-                // 创建 Mockup 结果图层
-                const mockupResultId = `mockup-result-${Date.now()}`
-                
-                const oldAppliedId = get().mockupAppliedLayerId
-                if (oldAppliedId) {
-                    set((state) => ({
-                        layers: state.layers.filter(l => l.id !== oldAppliedId)
-                    }))
-                }
-                
-                set((state) => ({
-                    layers: [
-                        ...state.layers,
-                        {
-                            id: mockupResultId,
-                            type: 'image' as const,
-                            src: resultDataUrl,
-                            x: targetLayer.x,
-                            y: targetLayer.y,
-                            width: targetLayer.width,
-                            height: targetLayer.height,
-                            scaleX: 1,
-                            scaleY: 1,
-                            rotation: 0,
-                            visible: true,
-                            locked: false,
-                            opacity: 1,
-                            genStatus: 'idle' as const,
-                            name: 'Mockup Result'
-                        }
-                    ],
-                    mockupAppliedLayerId: mockupResultId,
-                    mockupState: 'applied',
-                    mockupDesignId: designLayerId
-                }))
-                
-                // 保持设计图层可见
-                set((state) => ({
-                    layers: state.layers.map(l =>
-                        l.id === designLayerId 
-                            ? { ...l, visible: true, opacity: 0.5 }
-                            : l
-                    )
-                }))
-                
-                console.log('[Mockup] Fallback applied successfully')
-                
-            } catch (fallbackError) {
-                console.error('[Mockup] Fallback also failed:', fallbackError)
-                set({ mockupState: 'mockup_mode' })
-            }
-        }
-    },
 }))
 
 // HMR-safe store export

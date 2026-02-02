@@ -139,7 +139,7 @@ export default function HomePage() {
                 const cleanPrompt = prompt.trim().replace(/^让\s*Lovart\s*/i, '')
                 title = cleanPrompt.length > 30 ? cleanPrompt.substring(0, 30) + '...' : cleanPrompt
             }
-            
+
             const res = await fetch('/api/projects', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -188,7 +188,7 @@ export default function HomePage() {
                         className="w-10 h-10 bg-black hover:bg-gray-800 disabled:opacity-50 text-white rounded-full flex items-center justify-center shadow-lg transition-all hover:scale-105">
                         {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-5 h-5" />}
                     </button>
-                    
+
                     <SidebarIcon icon={Home} label="Home" active />
                     <SidebarIcon icon={FileText} label="Projects" />
                     <SidebarIcon icon={User} label="Profile" />
@@ -474,17 +474,16 @@ export default function HomePage() {
                     <div className="flex items-center justify-between mb-4">
                         <h2 className="text-xl font-bold text-gray-900">灵感发现</h2>
                     </div>
-                    
+
                     {/* Category Tabs */}
                     <div className="flex items-center gap-3 mb-6 overflow-x-auto pb-2">
                         {['全部', '品牌设计', '海报与广告', '插画', 'UI设计', '角色设计', '影片与分镜', '产品设计', '建筑设计'].map((category, index) => (
                             <button
                                 key={category}
-                                className={`px-4 py-2 rounded-lg text-sm whitespace-nowrap transition-colors ${
-                                    index === 0
-                                        ? 'bg-gray-900 text-white font-medium'
-                                        : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-                                }`}
+                                className={`px-4 py-2 rounded-lg text-sm whitespace-nowrap transition-colors ${index === 0
+                                    ? 'bg-gray-900 text-white font-medium'
+                                    : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
+                                    }`}
                             >
                                 {category}
                             </button>

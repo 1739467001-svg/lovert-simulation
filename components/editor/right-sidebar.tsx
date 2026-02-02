@@ -1,10 +1,11 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Send, Sparkles, FileText, X, Image as ImageIcon, ArrowRightToLine, Loader2, Trash2 } from 'lucide-react';
+import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Send, Sparkles, FileText, X, Image as ImageIcon, ArrowRightToLine, Loader2, Trash2, Check, ChevronDown, MapPin } from 'lucide-react';
 import { Button } from "@/components/ui/button"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import { useAgentStore } from "@/lib/store/agent-store"
+import { ModelType } from "@/lib/models/types"
 import { MessageBubble, StreamStep } from "@/components/agent/message-bubble"
 import { AgentDropdown } from "@/components/agent/agent-dropdown"
 import { ModeToggles } from "@/components/agent/mode-toggles"
@@ -13,6 +14,15 @@ import { HistoryPanel } from "@/components/agent/history-panel"
 import { FilesPanel } from "@/components/agent/files-panel"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useSearchParams } from "next/navigation"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuPortal,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 interface RightSidebarProps {
     projectId: string
@@ -45,8 +55,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     const [isDragging, setIsDragging] = useState(false)
     const [selectedSkill, setSelectedSkill] = useState<{ icon: string; title: string } | null>(null)
     const abortControllerRef = useRef<AbortController | null>(null)
+    const generatingLayerIdsRef = useRef<string[]>([])
 
-    const { addLayer } = useCanvasStore()
+    const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+    const { addLayer, updateLayer, layers, selectedIds, markers, updateMarker, removeMarker, requestSnapshot, canvasSnapshot } = useCanvasStore()
     const { selectedAgent, toggleHistory, toggleFiles, expandSidebar, setSidebarExpanded } = useAgentStore()
     const hasInitialized = useRef(false)
     const scrollRef = useRef<HTMLDivElement>(null)
@@ -87,6 +100,50 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight
         }
     }, [chatHistory])
+
+    // 🔥 Auto-analyze markers when added
+    useEffect(() => {
+        markers.forEach(async (marker) => {
+            // 只分析没有描述且没有在分析中的标记
+            if (!marker.description && !marker.isAnalyzing && marker.previewUrl) {
+                // 标记为分析中
+                updateMarker(marker.id, { isAnalyzing: true })
+
+                try {
+                    const response = await fetch('/api/chat/analyze-marker', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            imageUrl: marker.previewUrl,
+                            relX: marker.relX,
+                            relY: marker.relY
+                        })
+                    })
+
+                    const data = await response.json()
+
+                    if (data.success && data.description) {
+                        updateMarker(marker.id, {
+                            description: data.description,
+                            isAnalyzing: false
+                        })
+                        console.log(`[Marker ${marker.number}] 分析结果:`, data.description)
+                    } else {
+                        updateMarker(marker.id, {
+                            description: '标记区域',
+                            isAnalyzing: false
+                        })
+                    }
+                } catch (error) {
+                    console.error('[Marker] 分析失败:', error)
+                    updateMarker(marker.id, {
+                        description: '标记区域',
+                        isAnalyzing: false
+                    })
+                }
+            }
+        })
+    }, [markers, updateMarker])
 
     // Load chat history from DB
     useEffect(() => {
@@ -215,30 +272,52 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     }
 
     // Stop generation
-    const handleStop = () => {
+    const handleStop = async () => {
         if (abortControllerRef.current) {
             abortControllerRef.current.abort()
             abortControllerRef.current = null
         }
         setIsProcessing(false)
         setCurrentStreamIndex(null)
-        
+
+        // 🔥 调用后端 API 停止生成
+        try {
+            await fetch('/api/chat/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ projectId })
+            })
+            console.log('[Chat] Backend stop API called')
+        } catch (e) {
+            console.warn('[Chat] Failed to call stop API:', e)
+        }
+
         // Add stopped message
         setChatHistory(prev => {
             const updated = [...prev]
             const streamIdx = updated.length - 1
-            if (updated[streamIdx]?.type === 'stream') {
+            if (streamIdx >= 0 && updated[streamIdx]?.role === 'agent' && updated[streamIdx]?.type === 'stream') {
+                // 🔥 Also remove 'generating' steps when user stops
+                const filteredSteps = (updated[streamIdx].streamSteps || []).filter(step => step.step !== 'generating')
                 updated[streamIdx] = {
                     ...updated[streamIdx],
                     streamSteps: [
-                        ...(updated[streamIdx].streamSteps || []),
+                        ...filteredSteps,
                         { step: 'error', content: '生成已停止' }
                     ]
                 }
             }
             return updated
         })
-        
+
+        // 🔥 Reset genStatus for all generating layers on stop
+        if (generatingLayerIdsRef.current.length > 0) {
+            generatingLayerIdsRef.current.forEach(id => {
+                updateLayer(id, { genStatus: 'idle' })
+            })
+            generatingLayerIdsRef.current = []
+        }
+
         console.log('[Chat] Generation stopped by user')
     }
 
@@ -250,28 +329,41 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
         console.log('[Chat] Starting send, images:', currentImages.length, 'isProcessing:', isProcessing)
 
-        // Create user message with images
+        // Create user message (UI only)
         const userImages = currentImages.map(img => img.preview)
+        const markerImages = markers.map(m => m.previewUrl).filter(Boolean) as string[]
+        const initialDisplayImages = markerImages.length > 0 ? markerImages : userImages
+
         const userMsg: ChatMessage = {
             role: 'user',
             content: text || (uploadedImages.length > 0 ? '请分析这些图片' : ''),
-            type: uploadedImages.length > 0 ? 'image' : 'text',
-            images: userImages.length > 0 ? userImages : undefined
+            type: (uploadedImages.length > 0 || markers.length > 0) ? 'image' : 'text',
+            images: initialDisplayImages.length > 0 ? initialDisplayImages : undefined
         }
 
         setChatHistory(prev => [...prev, userMsg])
 
         // Get base64 images for API
         const imageBase64s = currentImages.map(img => img.base64).filter(Boolean)
+        const allBase64s = markerImages.length > 0 ? markerImages : imageBase64s;
 
         setPrompt("")
         setSelectedSkill(null)
         setUploadedImages([])
         setIsProcessing(true)
-        console.log('[Chat] Cleared prompt and images, set isProcessing to true')
+
+        // 🔥 Track targeted generation layers
+        const targetGenLayers = layers.filter(l =>
+            selectedIds.includes(l.id) &&
+            (l.type === 'gen_frame' || l.type === 'video_gen_frame')
+        )
+        if (targetGenLayers.length > 0) {
+            const ids = targetGenLayers.map(l => l.id)
+            generatingLayerIdsRef.current = ids
+            ids.forEach(id => updateLayer(id, { genStatus: 'generating' }))
+        }
 
         // Add a streaming message placeholder
-        const streamMsgIndex = chatHistory.length + 1
         const streamMsg: ChatMessage = {
             role: 'agent',
             type: 'stream',
@@ -279,23 +371,36 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         }
 
         setChatHistory(prev => [...prev, streamMsg])
-        setCurrentStreamIndex(streamMsgIndex)
+        setCurrentStreamIndex(chatHistory.length + 1)
 
         // Create abort controller for this request
         abortControllerRef.current = new AbortController()
 
         try {
-            const response = await fetch('/api/chat/stream', {
+            const selectedModel = useAgentStore.getState().selectedModel;
+            const hasMarkers = markers.length > 0;
+            const isEditModel = selectedModel === ModelType.ALIBABA_QWEN_EDIT;
+            const shouldUseEditAPI = hasMarkers || isEditModel;
+            const endpoint = shouldUseEditAPI ? '/api/chat/edit-image' : '/api/chat/stream';
+
+            const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     message: text,
                     projectId,
-                    modelId: useAgentStore.getState().selectedModel,
+                    modelId: selectedModel,
                     thinkingMode: useAgentStore.getState().thinkingMode,
                     networkMode: useAgentStore.getState().networkMode,
                     autoModelSelection: useAgentStore.getState().autoModelSelection,
-                    images: imageBase64s // Send base64 images
+                    images: allBase64s,
+                    // 🔥 发送标记位置信息给 AI
+                    markers: markers.length > 0 ? markers.map(m => ({
+                        number: m.number,
+                        relX: m.relX,
+                        relY: m.relY,
+                        layerId: m.layerId
+                    })) : undefined
                 }),
                 signal: abortControllerRef.current.signal
             })
@@ -320,185 +425,106 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                     if (line.startsWith('data: ')) {
                         try {
                             const data = JSON.parse(line.slice(6))
-
                             if (data.type === 'step') {
-                                // Add step to stream message
                                 setChatHistory(prev => {
                                     const updated = [...prev]
                                     const streamIdx = updated.length - 1
-                                    if (updated[streamIdx]?.type === 'stream') {
-                                        const existingSteps = updated[streamIdx].streamSteps || []
-                                        
-                                        // Close loading state of all previous steps
-                                        const updatedSteps = existingSteps.map(step => ({
+                                    if (streamIdx >= 0 && updated[streamIdx]?.type === 'stream') {
+                                        let updatedSteps = (updated[streamIdx].streamSteps || []).map(step => ({
                                             ...step,
                                             isLoading: false
                                         }))
-                                        
+
+                                        // 🔥 When 'complete' step is received, remove all 'generating' steps
+                                        // This ensures the loading placeholder is replaced by the actual result
+                                        if (data.step === 'complete') {
+                                            updatedSteps = updatedSteps.filter(step => step.step !== 'generating')
+                                        }
+
                                         updated[streamIdx] = {
                                             ...updated[streamIdx],
-                                            streamSteps: [
-                                                ...updatedSteps,
-                                                data as StreamStep
-                                            ]
+                                            streamSteps: [...updatedSteps, data as StreamStep]
                                         }
                                     }
                                     return updated
                                 })
 
-                                // Add image or video to canvas if complete step has imageUrl or videoUrl
                                 if (data.step === 'complete') {
-                                    // Get current canvas state for viewport-centered positioning
-                                    const { zoom, stagePos, layers } = useCanvasStore.getState()
-
-                                    // 处理视频
-                                    if (data.videoUrl) {
-                                        console.log('[Chat] Adding video to canvas:', data.videoUrl)
-                                        console.log('[Chat] Video layer type will be: video')
-                                        
-                                        // Load video to get actual dimensions
-                                        const getVideoDimensions = (url: string): Promise<{ width: number; height: number }> => {
-                                            return new Promise((resolve) => {
-                                                const video = document.createElement('video')
-                                                video.onloadedmetadata = () => {
-                                                    resolve({ width: video.videoWidth, height: video.videoHeight })
-                                                }
-                                                video.onerror = () => resolve({ width: 1280, height: 720 }) // Fallback 16:9
-                                                video.src = url
-                                            })
-                                        }
-
-                                        // Get actual video dimensions
-                                        const { width: videoWidth, height: videoHeight } = await getVideoDimensions(data.videoUrl)
-
-                                        // Calculate the center of the visible viewport in canvas coordinates
-                                        const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
-                                        const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
-
-                                        // Center the video on the viewport center
-                                        const x = viewportCenterX - videoWidth / 2
-                                        const y = viewportCenterY - videoHeight / 2
-
-                                        console.log('[Chat] Adding video layer to canvas:', {
-                                            type: 'video',
-                                            x, y,
-                                            width: videoWidth,
-                                            height: videoHeight,
-                                            src: data.videoUrl
-                                        })
-
-                                        addLayer({
-                                            type: 'video',
-                                            x,
-                                            y,
-                                            width: videoWidth,
-                                            height: videoHeight,
-                                            src: data.videoUrl
-                                        })
+                                    // 🔥 Reset genStatus for targeted layers on completion
+                                    if (generatingLayerIdsRef.current.length > 0) {
+                                        generatingLayerIdsRef.current.forEach(id => updateLayer(id, { genStatus: 'idle' }))
+                                        generatingLayerIdsRef.current = []
                                     }
-                                    // 处理图片
-                                    else if (data.imageUrl) {
-                                        console.log('[Chat] Adding image to canvas:', data.imageUrl)
-                                        
-                                        // Load image to get actual dimensions
-                                        const getImageDimensions = (url: string): Promise<{ width: number; height: number }> => {
-                                            return new Promise((resolve) => {
-                                                const img = new globalThis.Image()
-                                                img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
-                                                img.onerror = () => resolve({ width: 512, height: 512 }) // Fallback
-                                                img.src = url
-                                            })
-                                        }
 
-                                        // Get actual image dimensions
-                                        const { width: imageWidth, height: imageHeight } = await getImageDimensions(data.imageUrl)
-
-                                        // Calculate the center of the visible viewport in canvas coordinates
-                                        const viewportCenterX = (window.innerWidth / 2 - stagePos.x) / zoom
-                                        const viewportCenterY = (window.innerHeight / 2 - stagePos.y) / zoom
-
-                                        // Center the image on the viewport center
-                                        const x = viewportCenterX - imageWidth / 2
-                                        const y = viewportCenterY - imageHeight / 2
-
-                                        addLayer({
-                                            type: 'image',
-                                            x,
-                                            y,
-                                            width: imageWidth,
-                                            height: imageHeight,
-                                            src: data.imageUrl
+                                    const { zoom, stagePos } = useCanvasStore.getState()
+                                    if (data.videoUrl) {
+                                        const video = document.createElement('video')
+                                        const dim = await new Promise<{ width: number, height: number }>(r => {
+                                            video.onloadedmetadata = () => r({ width: video.videoWidth, height: video.videoHeight })
+                                            video.onerror = () => r({ width: 1280, height: 720 })
+                                            video.src = data.videoUrl
                                         })
+                                        const x = (window.innerWidth / 2 - stagePos.x) / zoom - dim.width / 2
+                                        const y = (window.innerHeight / 2 - stagePos.y) / zoom - dim.height / 2
+                                        addLayer({ type: 'video', name: `AI 视频 ${new Date().toLocaleTimeString()}`, x, y, width: dim.width, height: dim.height, src: data.videoUrl })
+                                    } else if (data.imageUrl) {
+                                        const img = new Image()
+                                        const dim = await new Promise<{ width: number, height: number }>(r => {
+                                            img.onload = () => r({ width: img.naturalWidth, height: img.naturalHeight })
+                                            img.onerror = () => r({ width: 512, height: 512 })
+                                            img.src = data.imageUrl
+                                        })
+                                        const x = (window.innerWidth / 2 - stagePos.x) / zoom - dim.width / 2
+                                        const y = (window.innerHeight / 2 - stagePos.y) / zoom - dim.height / 2
+                                        addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width: dim.width, height: dim.height, src: data.imageUrl })
                                     }
                                 }
                             } else if (data.type === 'error') {
-                                // Add error step
                                 setChatHistory(prev => {
                                     const updated = [...prev]
                                     const streamIdx = updated.length - 1
-                                    if (updated[streamIdx]?.type === 'stream') {
+                                    if (streamIdx >= 0 && updated[streamIdx]?.type === 'stream') {
+                                        // 🔥 Also remove 'generating' steps when an error occurs
+                                        const filteredSteps = (updated[streamIdx].streamSteps || []).filter(step => step.step !== 'generating')
                                         updated[streamIdx] = {
                                             ...updated[streamIdx],
-                                            streamSteps: [
-                                                ...(updated[streamIdx].streamSteps || []),
-                                                { step: 'error', content: data.message }
-                                            ]
+                                            streamSteps: [...filteredSteps, { step: 'error', content: data.message }]
                                         }
                                     }
                                     return updated
                                 })
                             } else if (data.type === 'done') {
-                                // Stream complete - set flag to exit outer loop
-                                console.log('[Chat] Received done event, stream complete')
                                 streamComplete = true
                                 break
                             }
-                        } catch (e) {
-                            console.error('Failed to parse SSE data:', e)
-                        }
+                        } catch (e) { }
                     }
                 }
-
-                // Exit outer loop if stream is complete
-                if (streamComplete) {
-                    break
-                }
+                if (streamComplete) break
             }
-
-            setIsProcessing(false)
-            setCurrentStreamIndex(null)
-            abortControllerRef.current = null
-            console.log('[Chat] Stream completed, isProcessing set to false')
-
         } catch (error: any) {
             console.error("Agent Error:", error)
-            
-            // Check if it was aborted by user
-            if (error.name === 'AbortError') {
-                console.log('[Chat] Request aborted by user')
-                return
+            if (error.name !== 'AbortError') {
+                setChatHistory(prev => {
+                    const updated = [...prev]
+                    const streamIdx = updated.length - 1
+                    if (streamIdx >= 0 && updated[streamIdx]?.type === 'stream') {
+                        updated[streamIdx] = {
+                            ...updated[streamIdx],
+                            streamSteps: [...(updated[streamIdx].streamSteps || []), { step: 'error', content: '处理过程中出现错误，请重试。' }]
+                        }
+                    }
+                    return updated
+                })
             }
-            
+        } finally {
             setIsProcessing(false)
             setCurrentStreamIndex(null)
             abortControllerRef.current = null
-            console.log('[Chat] Stream error, isProcessing set to false')
-
-            // Update stream message with error
-            setChatHistory(prev => {
-                const updated = [...prev]
-                const streamIdx = updated.length - 1
-                if (updated[streamIdx]?.type === 'stream') {
-                    updated[streamIdx] = {
-                        ...updated[streamIdx],
-                        streamSteps: [
-                            ...(updated[streamIdx].streamSteps || []),
-                            { step: 'error', content: '处理过程中出现错误，请重试。' }
-                        ]
-                    }
-                }
-                return updated
-            })
+            if (generatingLayerIdsRef.current.length > 0) {
+                generatingLayerIdsRef.current.forEach(id => updateLayer(id, { genStatus: 'idle' }))
+                generatingLayerIdsRef.current = []
+            }
         }
     }
 
@@ -510,7 +536,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     // 清空对话
     const handleClearChat = async () => {
         if (!projectId) return
-        
+
         // 确认对话框
         if (!confirm('确定要清空当前对话吗？此操作无法撤销。')) {
             return
@@ -563,7 +589,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     }
 
     const hasContent = prompt.trim() || uploadedImages.length > 0
-    
+
     // 检查是否有真实的聊天消息（排除欢迎消息）
     const hasRealMessages = chatHistory.length > 1 || (chatHistory.length === 1 && chatHistory[0].type === 'stream')
 
@@ -633,7 +659,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between bg-white relative">
                     {/* Left side - Empty or Logo placeholder */}
                     <div className="w-8"></div>
-                    
+
                     {/* Right side - Action buttons */}
                     <div className="flex items-center gap-3">
                         <Tooltip content={!hasRealMessages ? "暂无对话可新建" : "新建对话"} side="bottom">
@@ -703,7 +729,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                     </div>
 
                     {/* Overlay Panels */}
-                    <HistoryPanel 
+                    <HistoryPanel
                         currentProjectId={projectId}
                         onSelectConversation={handleSelectConversation}
                     />
@@ -780,15 +806,107 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 onDrop={handleDrop}
                             >
                                 {/* Uploaded Images Preview (Inline Pills) */}
-                                {uploadedImages.length > 0 && (
+                                {(uploadedImages.length > 0 || markers.length > 0) && (
                                     <div className="px-4 pt-3 pb-1">
+                                        {/* Markers Chips */}
+                                        {markers.length > 0 && markers.map((marker) => (
+                                            <DropdownMenu key={marker.id}>
+                                                <DropdownMenuTrigger asChild>
+                                                    <span
+                                                        className="inline-flex items-center gap-1 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1 mr-1.5 mb-1.5 align-middle animate-in fade-in zoom-in duration-200 cursor-pointer hover:bg-orange-100 transition-colors"
+                                                    >
+                                                        {marker.previewUrl && (
+                                                            <span
+                                                                className="w-5 h-5 rounded overflow-hidden inline-block"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation()
+                                                                    marker.previewUrl && setPreviewImage(marker.previewUrl)
+                                                                }}
+                                                            >
+                                                                <img
+                                                                    src={marker.previewUrl}
+                                                                    alt={`Marker ${marker.number}`}
+                                                                    className="w-full h-full object-cover"
+                                                                />
+                                                            </span>
+                                                        )}
+                                                        <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">
+                                                            {marker.number}
+                                                        </span>
+                                                        <span className="text-xs text-orange-700 font-medium max-w-[100px] truncate">
+                                                            {marker.isAnalyzing ? (
+                                                                <span className="animate-pulse">分析中...</span>
+                                                            ) : (
+                                                                marker.description || '标记区域'
+                                                            )}
+                                                        </span>
+                                                        <ChevronDown className="w-3 h-3 text-orange-400" />
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation()
+                                                                removeMarker(marker.id)
+                                                            }}
+                                                            className="w-4 h-4 flex items-center justify-center text-orange-400 hover:text-orange-600 transition-colors ml-0.5"
+                                                        >
+                                                            <X className="w-3 h-3" />
+                                                        </button>
+                                                    </span>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuPortal>
+                                                    <DropdownMenuContent
+                                                        side="top"
+                                                        align="end"
+                                                        sideOffset={12}
+                                                        className="min-w-[140px] p-3 rounded-xl bg-white border-0 z-[100]"
+                                                        style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.12)' }}
+                                                    >
+                                                        {/* 标题 */}
+                                                        <p className="text-[11px] text-gray-400 font-normal mb-2.5">Object Marked</p>
+
+                                                        {/* 当前分析结果 */}
+                                                        <div className="flex items-center gap-2.5">
+                                                            {marker.previewUrl && (
+                                                                <img
+                                                                    src={marker.previewUrl}
+                                                                    className="w-8 h-8 rounded-lg object-cover"
+                                                                />
+                                                            )}
+                                                            <span className="text-[13px] text-gray-800 flex-1">
+                                                                {marker.description || '标记区域'}
+                                                            </span>
+                                                            <Check className="w-4 h-4 text-orange-500" strokeWidth={2.5} />
+                                                        </div>
+
+                                                        {/* 自定义输入行 */}
+                                                        <div className="flex items-center gap-2.5 mt-3 pt-2.5 border-t border-gray-100">
+                                                            <MapPin className="w-4 h-4 text-gray-400" />
+                                                            <input
+                                                                type="text"
+                                                                placeholder="自定义"
+                                                                className="flex-1 text-[13px] text-gray-800 bg-transparent border-0 outline-none placeholder:text-gray-400"
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === 'Enter' && e.currentTarget.value) {
+                                                                        updateMarker(marker.id, { description: e.currentTarget.value })
+                                                                        e.currentTarget.value = ''
+                                                                    }
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    </DropdownMenuContent>
+                                                </DropdownMenuPortal>
+                                            </DropdownMenu>
+                                        ))}
+
                                         {uploadedImages.map((img) => (
                                             <span
                                                 key={img.id}
                                                 className="inline-flex items-center gap-1 bg-gray-100 rounded px-1.5 py-0.5 mr-1.5 mb-1.5 align-middle animate-in fade-in zoom-in duration-200"
                                             >
                                                 {/* Thumbnail */}
-                                                <span className="w-4 h-4 rounded-sm overflow-hidden inline-block">
+                                                <span
+                                                    className="w-4 h-4 rounded-sm overflow-hidden inline-block cursor-pointer hover:opacity-80 transition-opacity"
+                                                    onClick={() => setPreviewImage(img.preview)}
+                                                >
                                                     <img
                                                         src={img.preview}
                                                         alt={img.file.name}
@@ -923,6 +1041,29 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                             </div>
                         </div>
                     </>
+                )}
+
+                {/* Image Preview Modal */}
+                {previewImage && (
+                    <div
+                        className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4 animate-in fade-in duration-200"
+                        onClick={() => setPreviewImage(null)}
+                    >
+                        <div className="relative max-w-4xl max-h-[90vh] rounded-lg overflow-hidden shadow-2xl">
+                            <button
+                                onClick={() => setPreviewImage(null)}
+                                className="absolute top-4 right-4 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                            <img
+                                src={previewImage}
+                                alt="Preview"
+                                className="max-w-full max-h-[90vh] object-contain"
+                                onClick={(e) => e.stopPropagation()}
+                            />
+                        </div>
+                    </div>
                 )}
             </aside>
         </>

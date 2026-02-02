@@ -14,13 +14,13 @@ export interface GenerationOptions {
     negativePrompt?: string
     seed?: number
     steps?: number
-    
+
     // Video options
     duration?: number // 视频时长（秒），2-12秒，或 -1 表示自动选择
     fps?: number
     referenceImage?: string // For Image-to-Video (单张图片)
     referenceImages?: string[] // For Image-to-Video (多张图片：首尾帧、参考图)
-    
+
     // Volcengine 视频参数
     resolution?: '480p' | '720p' | '1080p' // 视频分辨率
     ratio?: '16:9' | '4:3' | '1:1' | '3:4' | '9:16' | '21:9' | 'adaptive' // 宽高比
@@ -43,13 +43,13 @@ export interface GenerationResult {
     model: string
     provider: string
     generationTime: number
-    
+
     // 视频生成额外信息
     lastFrameUrl?: string // 视频尾帧图像 URL
     duration?: number // 实际生成的视频时长
     ratio?: string // 实际生成的视频宽高比
     resolution?: string // 实际生成的视频分辨率
-    
+
     // Gemini 3 Thought Signature（用于对话式编辑）
     metadata?: {
         thoughtSignature?: string // 用于多轮对话编辑的签名
@@ -64,6 +64,7 @@ export enum ModelType {
     GOOGLE_IMAGEN = 'google-imagen',
     ALIBABA_TONGYI = 'alibaba-tongyi',
     ALIBABA_QWEN_MAX = 'alibaba-qwen-max',
+    ALIBABA_QWEN_EDIT = 'alibaba-qwen-edit',
     NEWCOIN_GEMINI = 'gemini-3-pro-image-preview',  // Gemini 3 Pro Image (Nano Banana Pro)
     VOLCENGINE_DOUBAO = 'volcengine-doubao',
     VOLCENGINE_DOUBAO_VIDEO = 'volcengine-doubao-video',
@@ -117,6 +118,14 @@ export const MODEL_CONFIG = {
         provider: 'Alibaba Cloud',
         description: 'Qwen-Image-Max 最新版 - 专业级生成',
         maxWidth: 1664,
+        maxHeight: 1024,
+        estimatedTime: '10-20s'
+    },
+    [ModelType.ALIBABA_QWEN_EDIT]: {
+        displayName: 'Qwen Image Edit Max',
+        provider: 'Alibaba Cloud',
+        description: 'Qwen-Image-Edit - 专业图像编辑与多图融合',
+        maxWidth: 1024,
         maxHeight: 1024,
         estimatedTime: '10-20s'
     },

@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { Stage, Layer, Group, Image as KonvaImage, Rect, Circle, Line, Star, RegularPolygon, Text as KonvaText, Transformer } from 'react-konva';
+import Konva from 'konva';
 import useImage from './use-image';
 import { useCanvasStore } from '@/lib/store/canvas-store';
 import { useAgentStore } from '@/lib/store/agent-store';
@@ -13,6 +14,7 @@ import { ContextMenu } from './context-menu';
 import { ContextToolbar, QuickEditTab } from './context-toolbar';
 import { LayerToolbar } from './layer-toolbar';
 import { TextToolbar } from './text-toolbar';
+import { ShapeToolbar } from './shape-toolbar';
 import { QuickActionsPanel } from './quick-actions-panel';
 import { EraseOverlay } from "./erase-overlay"
 import { GenerativeOverlay } from "./generative-overlay"
@@ -20,6 +22,9 @@ import { ExplodeControlPanel } from './explode-control-panel';
 import { Minimap } from './minimap';
 import { useKeyboardShortcuts } from '@/lib/hooks/use-keyboard-shortcuts';
 import { v4 as uuidv4 } from 'uuid'
+
+const CURSOR_PENCIL = `url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTE3IDNhMi44NSAyLjgzIDAgMSAxIDQgNEw3LjUgMjAuNSAyIDIybDEuNS01LjVaIi8+PHBhdGggZD0ibTE1IDUgNCA0Ii8+PC9zdmc+') 0 24, auto`
+const CURSOR_PEN = `url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0ibTEyIDE5IDctNyAzIDMtNyA3LTMtM3oiLz48cGF0aCBkPSJtMTggMTMtMS41LTcuNUwyIDJsMy41IDE0LjVMMTMgMThsNS01eiIvPjxwYXRoIGQ9Im0yIDIgNy41ODYgNy41ODYiLz48Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSIyIi8+PC9zdmc+') 0 0, auto`
 
 // --- SSR-Safe Window Dimensions Hook ---
 function useWindowDimensions() {
@@ -35,6 +40,50 @@ function useWindowDimensions() {
             width: window.innerWidth,
             height: window.innerHeight
         });
+
+        // Helper to get stage-relative pointer position
+        const getRelativePointerPosition = (node: any) => {
+            const transform = node.getAbsoluteTransform().copy()
+            transform.invert()
+            const pos = node.getStage().getPointerPosition()
+            return transform.point(pos)
+        }
+
+        // --- Handle Marking ---
+        // This block seems to be misplaced within useWindowDimensions.
+        // It looks like it belongs in a handleStageClick function, which is not provided in the snippet.
+        // I will insert it as requested, but note that 'tool', 'e', and 'addMarker' are not defined in this scope.
+        // Assuming 'tool' and 'addMarker' would be passed as props or come from a store, and 'e' is the event object.
+        /*
+        if (tool === 'mark') {
+            const stage = e.target.getStage()
+            if (!stage) return
+            
+            // Get pointer position relative to stage (handling zoom/pan)
+            // But for markers, we usually want them in "world" coordinates or relative to the stage offset?
+            // The canvas store `addMarker` expects x, y. 
+            // Existing logic uses `getRelativePointerPosition` generally for layer creation?
+            // Let's use the simplest pointer position relative to the stage transform.
+            
+            // Actually, we want the marker to stick to the canvas content, so it should be in "Content Space".
+            // Stage has position (stagePos) and scale (zoom).
+            // contentX = (pointerX - stagePos.x) / zoom
+            
+            const pointer = stage.getPointerPosition()
+            if (!pointer) return
+
+            const { zoom, stagePos } = useCanvasStore.getState()
+            const x = (pointer.x - stagePos.x) / zoom
+            const y = (pointer.y - stagePos.y) / zoom
+
+            addMarker(x, y)
+            
+            // Optional: Switch back to select tool? Or keep marking?
+            // Usually keep marking is better for multiple points.
+            return
+        }
+        */
+        // --- Handle Text Handling ---
 
         // Handle window resize
         const handleResize = () => {
@@ -78,6 +127,44 @@ const RealtimePreviewLayer = ({ previewUrl, targetLayer }: { previewUrl: string;
     );
 };
 
+// Helper to extract effect props from layer effects
+const getEffectProps = (layer: any) => {
+    if (!layer.effects || layer.effects.length === 0) return {};
+
+    const props: any = {};
+
+    // Default values if not specified by effects
+    let hasShadow = false;
+    let hasStroke = false;
+
+    layer.effects.forEach((effect: any) => {
+        if (!effect.isEnabled) return;
+
+        if (effect.type === 'dropShadow') {
+            hasShadow = true;
+            props.shadowColor = effect.params.color || '#000000';
+            props.shadowBlur = effect.params.blur || 0;
+            props.shadowOffset = {
+                x: effect.params.offsetX || 0,
+                y: effect.params.offsetY || 0
+            };
+            props.shadowOpacity = effect.params.opacity ?? 0.5;
+        } else if (effect.type === 'outerGlow') {
+            hasShadow = true;
+            props.shadowColor = effect.params.color || '#ffcc00';
+            props.shadowBlur = effect.params.blur || 20;
+            props.shadowOffset = { x: 0, y: 0 };
+            props.shadowOpacity = effect.params.opacity ?? 0.8;
+        } else if (effect.type === 'stroke') {
+            hasStroke = true;
+            props.stroke = effect.params.color || '#000000';
+            props.strokeWidth = effect.params.size || 1;
+        }
+    });
+
+    return props;
+};
+
 // --- Layer Renderers ---
 
 const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onEdit }: any) => {
@@ -112,6 +199,8 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
             onDragStart(e);
         }
     };
+
+    const effectProps = getEffectProps(layer);
 
     return (
         <>
@@ -163,6 +252,9 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
                         rotation: node.rotation()
                     });
                 }}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                globalCompositeOperation={layer.blendMode || 'source-over'}
+                {...effectProps}
             />
             {layer.genStatus === 'generating' && (
                 <Group>
@@ -234,7 +326,7 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
 };
 
 const RectLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) => {
-    const shapeRef = useRef<any>(null);
+    const shapeRef = useRef<any>(null); // Ref points to the Group
     const trRef = useRef<any>(null);
 
     useEffect(() => {
@@ -248,27 +340,25 @@ const RectLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+
+
     return (
         <>
-            <Rect
+            <Group
                 onClick={onSelect}
                 onTap={onSelect}
                 ref={shapeRef}
                 id={layer.id}
                 x={layer.x}
                 y={layer.y}
-                width={layer.width}
-                height={layer.height}
-                fill={layer.fill}
-                stroke={layer.stroke}
-                strokeWidth={layer.strokeWidth}
+                rotation={layer.rotation}
                 scaleX={layer.scaleX}
                 scaleY={layer.scaleY}
-                rotation={layer.rotation}
                 draggable={false}
                 visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onTransformEnd={(e) => {
                     const node = shapeRef.current;
                     onChange(layer.id, {
@@ -279,7 +369,80 @@ const RectLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
                         rotation: node.rotation()
                     })
                 }}
-            />
+            >
+                {/* Main Rect Shape */}
+                <Rect
+                    width={layer.width}
+                    height={layer.height}
+                    fill={layer.fill}
+                    opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                    globalCompositeOperation={layer.blendMode || 'source-over'}
+                    {...effectProps}
+                // Removing x,y,rotation,scale from here as they are on Group now
+                // Removing draggable/events from here as they are on Group
+                />
+
+                {/* Inner Effects (Inner Shadow, Inner Glow, Bevel) */}
+                {layer.effects?.filter((e: any) => (e.type === 'innerShadow' || e.type === 'innerGlow' || e.type === 'bevel') && e.isEnabled).map((effect: any) => (
+                    <Group
+                        key={effect.id}
+                        clipX={0}
+                        clipY={0}
+                        clipWidth={layer.width}
+                        clipHeight={layer.height}
+                    >
+                        {/* Bevel renders two shadows: Highlight and Shadow */}
+                        {effect.type === 'bevel' ? (
+                            <>
+                                {/* Highlight Caster (Top-Left) */}
+                                <Rect
+                                    x={-25}
+                                    y={-25}
+                                    width={layer.width + 50}
+                                    height={layer.height + 50}
+                                    strokeWidth={50}
+                                    shadowColor={effect.params.highlightColor || '#ffffff'}
+                                    shadowBlur={effect.params.blur || 5}
+                                    shadowOffsetX={-(effect.params.size || 5)}
+                                    shadowOffsetY={-(effect.params.size || 5)}
+                                    shadowOpacity={effect.params.opacity ?? 1}
+                                    stroke={'black'}
+                                />
+                                {/* Shadow Caster (Bottom-Right) */}
+                                <Rect
+                                    x={-25}
+                                    y={-25}
+                                    width={layer.width + 50}
+                                    height={layer.height + 50}
+                                    strokeWidth={50}
+                                    shadowColor={effect.params.shadowColor || '#000000'}
+                                    shadowBlur={effect.params.blur || 5}
+                                    shadowOffsetX={effect.params.size || 5}
+                                    shadowOffsetY={effect.params.size || 5}
+                                    shadowOpacity={effect.params.opacity ?? 1}
+                                    stroke={'black'}
+                                />
+                            </>
+                        ) : (
+                            /* Standard Inner Shadow/Glow Caster */
+                            <Rect
+                                x={-25}
+                                y={-25}
+                                width={layer.width + 50}
+                                height={layer.height + 50}
+                                strokeWidth={50}
+                                shadowColor={effect.params.color || (effect.type === 'innerGlow' ? '#ffffff' : '#000000')}
+                                shadowBlur={effect.params.blur || (effect.type === 'innerGlow' ? 20 : 10)}
+                                shadowOffsetX={effect.params.offsetX || 0}
+                                shadowOffsetY={effect.params.offsetY || 0}
+                                shadowOpacity={effect.params.opacity ?? 0.5}
+                                stroke={'black'}
+                            />
+                        )}
+                    </Group>
+                ))}
+            </Group>
+
             {isSelected && !layer.locked && (
                 <Transformer
                     ref={trRef}
@@ -299,7 +462,7 @@ const RectLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
 };
 
 const CircleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) => {
-    const shapeRef = useRef<any>(null);
+    const shapeRef = useRef<any>(null); // Ref points to the Group
     const trRef = useRef<any>(null);
 
     useEffect(() => {
@@ -313,25 +476,24 @@ const CircleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+    const radius = layer.radius || 50;
+
     return (
         <>
-            <Circle
+            <Group
                 onClick={onSelect}
                 onTap={onSelect}
                 ref={shapeRef}
                 id={layer.id}
                 x={layer.x}
                 y={layer.y}
-                radius={layer.radius || 50}
-                fill={layer.fill}
-                stroke={layer.stroke}
-                strokeWidth={layer.strokeWidth}
                 scaleX={layer.scaleX}
                 scaleY={layer.scaleY}
                 draggable={false}
                 visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onTransformEnd={(e) => {
                     const node = shapeRef.current;
                     onChange(layer.id, {
@@ -341,7 +503,64 @@ const CircleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any
                         scaleY: node.scaleY(),
                     })
                 }}
-            />
+            >
+                <Circle
+                    radius={radius}
+                    fill={layer.fill}
+                    opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                    globalCompositeOperation={layer.blendMode || 'source-over'}
+                    {...effectProps}
+                />
+
+                {/* Inner Effects (Inner Shadow, Inner Glow, Bevel) */}
+                {layer.effects?.filter((e: any) => (e.type === 'innerShadow' || e.type === 'innerGlow' || e.type === 'bevel') && e.isEnabled).map((effect: any) => (
+                    <Group
+                        key={effect.id}
+                        clipFunc={(ctx) => {
+                            ctx.arc(0, 0, radius, 0, Math.PI * 2, false);
+                        }}
+                    >
+                        {effect.type === 'bevel' ? (
+                            <>
+                                {/* Highlight Caster */}
+                                <Circle
+                                    radius={radius + 25}
+                                    strokeWidth={50}
+                                    stroke="black"
+                                    shadowColor={effect.params.highlightColor || '#ffffff'}
+                                    shadowBlur={effect.params.blur || 5}
+                                    shadowOffsetX={-(effect.params.size || 5)}
+                                    shadowOffsetY={-(effect.params.size || 5)}
+                                    shadowOpacity={effect.params.opacity ?? 1}
+                                />
+                                {/* Shadow Caster */}
+                                <Circle
+                                    radius={radius + 25}
+                                    strokeWidth={50}
+                                    stroke="black"
+                                    shadowColor={effect.params.shadowColor || '#000000'}
+                                    shadowBlur={effect.params.blur || 5}
+                                    shadowOffsetX={effect.params.size || 5}
+                                    shadowOffsetY={effect.params.size || 5}
+                                    shadowOpacity={effect.params.opacity ?? 1}
+                                />
+                            </>
+                        ) : (
+                            <Circle
+                                radius={radius + 25} // Radius + half stroke width (50/2)
+                                strokeWidth={50}
+                                stroke="black"
+                                shadowColor={effect.params.color || (effect.type === 'innerGlow' ? '#ffffff' : '#000000')}
+                                shadowBlur={effect.params.blur || (effect.type === 'innerGlow' ? 20 : 10)}
+                                shadowOffsetX={effect.params.offsetX || 0}
+                                shadowOffsetY={effect.params.offsetY || 0}
+                                shadowOpacity={effect.params.opacity ?? 0.5}
+                            />
+                        )}
+                    </Group>
+                ))}
+            </Group>
+
             {isSelected && !layer.locked && (
                 <Transformer
                     ref={trRef}
@@ -375,6 +594,8 @@ const TriangleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: a
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+
     return (
         <>
             <RegularPolygon
@@ -392,10 +613,12 @@ const TriangleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: a
                 scaleX={layer.scaleX}
                 scaleY={layer.scaleY}
                 rotation={layer.rotation}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                globalCompositeOperation={layer.blendMode || 'source-over'}
                 draggable={false}
                 visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onTransformEnd={(e) => {
                     const node = shapeRef.current;
                     onChange(layer.id, {
@@ -406,6 +629,7 @@ const TriangleLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: a
                         rotation: node.rotation()
                     })
                 }}
+                {...effectProps}
             />
             {isSelected && !layer.locked && (
                 <Transformer
@@ -440,6 +664,8 @@ const StarLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+
     return (
         <>
             <Star
@@ -458,10 +684,12 @@ const StarLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
                 scaleX={layer.scaleX}
                 scaleY={layer.scaleY}
                 rotation={layer.rotation}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                globalCompositeOperation={layer.blendMode || 'source-over'}
                 draggable={false}
                 visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onTransformEnd={(e) => {
                     const node = shapeRef.current;
                     onChange(layer.id, {
@@ -472,6 +700,7 @@ const StarLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any) 
                         rotation: node.rotation()
                     })
                 }}
+                {...effectProps}
             />
             {isSelected && !layer.locked && (
                 <Transformer
@@ -517,7 +746,7 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
         video.play();
 
         const layer_ref = shapeRef.current?.getLayer();
-        const anim = new (window as any).Konva.Animation(() => {
+        const anim = new Konva.Animation(() => {
             // No need to do anything here, just keep the animation running
             // to trigger layer redraws.
         }, layer_ref);
@@ -534,6 +763,8 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+
     return (
         <>
             <KonvaImage
@@ -549,10 +780,12 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
                 scaleX={layer.scaleX}
                 scaleY={layer.scaleY}
                 rotation={layer.rotation}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                globalCompositeOperation={layer.blendMode || 'source-over'}
                 draggable={false}
                 visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onTransformEnd={(e) => {
                     const node = shapeRef.current;
                     onChange(layer.id, {
@@ -563,6 +796,7 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
                         rotation: node.rotation()
                     });
                 }}
+                {...effectProps}
             />
             {isSelected && !layer.locked && (
                 <Transformer
@@ -583,72 +817,107 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
 };
 
 const TextLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onEdit }: any) => {
-    const shapeRef = useRef<any>(null);
+    const groupRef = useRef<any>(null);
     const trRef = useRef<any>(null);
+    const textRef = useRef<any>(null);
 
     useEffect(() => {
-        if (isSelected && trRef.current && shapeRef.current) {
-            trRef.current.nodes([shapeRef.current]);
+        if (isSelected && trRef.current && groupRef.current) {
+            trRef.current.nodes([groupRef.current]);
+            trRef.current.forceUpdate();
             trRef.current.getLayer().batchDraw();
         }
-    }, [isSelected]);
+    }, [isSelected, layer.text, layer.fontSize, layer.fontFamily, layer.fontStyle, layer.width]);
+
+    // Cache the group for inner effects (source-atop) to work
+    useEffect(() => {
+        if (groupRef.current) {
+            const node = groupRef.current;
+            if (node.width() > 0 && node.height() > 0) {
+                node.cache();
+                node.getLayer()?.batchDraw();
+            }
+        }
+    }, [layer]);
 
     const handleMouseDown = (e: any) => {
         if (onDragStart) onDragStart(e);
     };
 
+    const effectProps = getEffectProps(layer);
+
+    // Properties shared between main text and shadow casters
+    const textProps = {
+        text: layer.text,
+        fontFamily: layer.fontFamily,
+        fontSize: layer.fontSize,
+        fontStyle: layer.fontStyle,
+        textDecoration: layer.textDecoration,
+        align: layer.textAlign,
+        width: layer.width,
+        lineHeight: layer.lineHeight,
+        letterSpacing: layer.letterSpacing,
+    };
+
     return (
         <>
-            <KonvaText
+            <Group
+                ref={groupRef}
+                id={layer.id}
+                x={layer.x}
+                y={layer.y}
+                rotation={layer.rotation}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                globalCompositeOperation={layer.blendMode || 'source-over'}
+                draggable={false}
+                visible={layer.visible}
+                onMouseDown={layer.locked ? undefined : handleMouseDown}
+                onTouchStart={layer.locked ? undefined : handleMouseDown}
                 onClick={onSelect}
                 onTap={onSelect}
                 onDblClick={(e) => {
                     e.cancelBubble = true;
                     if (onEdit) onEdit();
                 }}
-                ref={shapeRef}
-                id={layer.id}
-                x={layer.x}
-                y={layer.y}
-                width={layer.width}
-                text={layer.text}
-                fontSize={layer.fontSize}
-                fontFamily={layer.fontFamily}
-                fontStyle={layer.fontStyle}
-                textDecoration={layer.textDecoration}
-                align={layer.textAlign}
-                fill={layer.fillType === 'solid' || !layer.fillType ? layer.fill : undefined}
-                fillPriority={layer.fillType === 'gradient' ? 'linear-gradient' : (layer.fillType === 'pattern' ? 'pattern' : 'color')}
-                fillLinearGradientStartPoint={layer.fillGradientStart || { x: 0, y: 0 }}
-                fillLinearGradientEndPoint={layer.fillGradientEnd || { x: 0, y: layer.height || layer.fontSize || 20 }}
-                fillLinearGradientColorStops={
-                    layer.fillGradientStops
-                        ? layer.fillGradientStops.flatMap((s: any) => [s.offset, s.color])
-                        : [0, layer.fill || '#000', 1, layer.fill || '#000']
-                }
-                rotation={layer.rotation}
-                draggable={false}
-                visible={layer.visible}
-                onMouseDown={handleMouseDown}
-                onTouchStart={handleMouseDown}
+                {...effectProps} // Apply outer effects (drop shadow, stroke) to the group
                 onTransformEnd={(e) => {
-                    const node = shapeRef.current;
+                    const node = groupRef.current;
                     const scaleX = node.scaleX();
+                    const scaleY = node.scaleY();
                     const activeAnchor = trRef.current?.getActiveAnchor();
 
                     // If resizing horizontally (middle-left/right), change WIDTH not Scale/FontSize
                     if (activeAnchor === 'middle-left' || activeAnchor === 'middle-right') {
                         node.scaleX(1);
                         node.scaleY(1);
+
+                        // Calculate base width: use layer.width if set, otherwise fallback to Text node width (Auto Width case)
+                        const textNode = node.findOne('Text');
+                        const baseWidth = layer.width || (textNode ? textNode.width() : 0);
+
                         onChange(layer.id, {
                             x: node.x(),
                             y: node.y(),
-                            width: Math.max(20, node.width() * scaleX), // Enforce min width
+                            width: Math.max(20, baseWidth * scaleX),
                             rotation: node.rotation()
                         });
-                        return; // Done
+                        return;
                     }
 
+                    // If resizing vertically (top-center/bottom-center), allow stretch (ScaleY)
+                    if (activeAnchor === 'top-center' || activeAnchor === 'bottom-center') {
+                        node.scaleX(1); // Reset X to avoid accidental drift
+                        onChange(layer.id, {
+                            x: node.x(),
+                            y: node.y(),
+                            scaleY: scaleY, // Persist vertical stretch
+                            rotation: node.rotation()
+                        });
+                        // Don't reset scaleY on node here, let React update handle it
+                        return;
+                    }
+
+                    // For corners, bake scale into fontSize (Uniform scaling)
                     node.scaleX(1);
                     node.scaleY(1);
                     onChange(layer.id, {
@@ -658,12 +927,72 @@ const TextLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onEdit 
                         rotation: node.rotation()
                     })
                 }}
-            />
+            >
+                {/* Main Text */}
+                <KonvaText
+                    {...textProps}
+                    fill={layer.fillType === 'solid' || !layer.fillType ? layer.fill : undefined}
+                    fillPriority={layer.fillType === 'gradient' ? 'linear-gradient' : (layer.fillType === 'pattern' ? 'pattern' : 'color')}
+                    fillLinearGradientStartPoint={layer.fillGradientStart || { x: 0, y: 0 }}
+                    fillLinearGradientEndPoint={layer.fillGradientEnd || { x: 0, y: layer.height || layer.fontSize || 20 }}
+                    fillLinearGradientColorStops={
+                        layer.fillGradientStops
+                            ? layer.fillGradientStops.flatMap((s: any) => [s.offset, s.color])
+                            : [0, layer.fill || '#000', 1, layer.fill || '#000']
+                    }
+                />
+
+                {/* Inner Effects (Inner Shadow, Inner Glow, Bevel) */}
+                {layer.effects?.filter((e: any) => (e.type === 'innerShadow' || e.type === 'innerGlow' || e.type === 'bevel') && e.isEnabled).map((effect: any) => (
+                    <Group key={effect.id}>
+                        {effect.type === 'bevel' ? (
+                            <>
+                                {/* Highlight Caster */}
+                                <KonvaText
+                                    {...textProps}
+                                    fillEnabled={false}
+                                    stroke={effect.params.highlightColor || '#ffffff'}
+                                    strokeWidth={(effect.params.size || 5) * 2}
+                                    offsetX={(effect.params.size || 5)} // Negative offset logic: Top-left
+                                    offsetY={(effect.params.size || 5)}
+                                    shadowBlur={effect.params.blur || 5}
+                                    globalCompositeOperation="source-atop"
+                                    opacity={effect.params.opacity ?? 1}
+                                />
+                                {/* Shadow Caster */}
+                                <KonvaText
+                                    {...textProps}
+                                    fillEnabled={false}
+                                    stroke={effect.params.shadowColor || '#000000'}
+                                    strokeWidth={(effect.params.size || 5) * 2}
+                                    offsetX={-(effect.params.size || 5)} // Positive offset logic: Bottom-right
+                                    offsetY={-(effect.params.size || 5)}
+                                    shadowBlur={effect.params.blur || 5}
+                                    globalCompositeOperation="source-atop"
+                                    opacity={effect.params.opacity ?? 1}
+                                />
+                            </>
+                        ) : (
+                            <KonvaText
+                                {...textProps}
+                                fillEnabled={false}
+                                stroke={effect.params.color || (effect.type === 'innerGlow' ? '#ffffff' : '#000000')}
+                                strokeWidth={50} // Fixed large width for inner shadow
+                                offsetX={-(effect.params.offsetX || 0)}
+                                offsetY={-(effect.params.offsetY || 0)}
+                                shadowBlur={effect.params.blur || (effect.type === 'innerGlow' ? 20 : 10)}
+                                globalCompositeOperation="source-atop"
+                                opacity={effect.params.opacity ?? 0.5}
+                            />
+                        )}
+                    </Group>
+                ))}
+            </Group>
             {isSelected && !layer.locked && (
                 <Transformer
                     ref={trRef}
-                    rotateEnabled={false}
-                    enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right']}
+                    rotateEnabled={true}
+                    enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right', 'top-center', 'bottom-center']}
                     anchorFill="#147DFF"
                     anchorStroke="#FFFFFF"
                     anchorStrokeWidth={2}
@@ -677,6 +1006,65 @@ const TextLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onEdit 
     );
 };
 
+const GroupLayer = ({ layer, childrenLayers, isSelected, onSelect, onChange, onDragStart, renderChild }: any) => {
+    const shapeRef = useRef<any>(null);
+    const trRef = useRef<any>(null);
+
+    useEffect(() => {
+        if (isSelected && trRef.current && shapeRef.current) {
+            trRef.current.nodes([shapeRef.current]);
+            trRef.current.getLayer().batchDraw();
+        }
+    }, [isSelected]);
+
+    return (
+        <>
+            <Group
+                id={layer.id}
+                ref={shapeRef}
+                x={layer.x}
+                y={layer.y}
+                draggable={!layer.locked}
+                visible={layer.visible}
+                opacity={layer.opacity !== undefined ? layer.opacity : 1}
+                rotation={layer.rotation}
+                scaleX={layer.scaleX}
+                scaleY={layer.scaleY}
+                onClick={onSelect}
+                onTap={onSelect}
+                onDragStart={(e) => {
+                    if (onDragStart) onDragStart(e);
+                }}
+                onDragEnd={(e) => {
+                    onChange(layer.id, {
+                        x: e.target.x(),
+                        y: e.target.y(),
+                        rotation: e.target.rotation(),
+                        scaleX: e.target.scaleX(),
+                        scaleY: e.target.scaleY()
+                    })
+                }}
+            >
+                {childrenLayers.map((child: any) => renderChild(child))}
+            </Group>
+            {isSelected && !layer.locked && (
+                <Transformer
+                    ref={trRef}
+                    anchorFill="#147DFF"
+                    anchorStroke="#FFFFFF"
+                    anchorStrokeWidth={2}
+                    anchorSize={6}
+                    anchorCornerRadius={999}
+                    borderStroke="#147DFF"
+                    borderStrokeWidth={1}
+                    rotateEnabled={true}
+                    enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+                />
+            )}
+        </>
+    )
+};
+
 // --- Main Stage ---
 
 export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
@@ -685,6 +1073,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         selectedIds,
         selectLayer,
         updateLayer,
+        removeLayer,
         projectId,
         tool,
         addLayer,
@@ -715,7 +1104,11 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         setMockupPreviewPosition,
         mockupRealtimePreviewUrl,
         setMockupRealtimePreviewUrl,
-        cancelMockupPreview
+        cancelMockupPreview,
+        // Markers
+        markers,
+        addMarker,
+        removeMarker
     } = useCanvasStore();
     const { expandSidebar, setSidebarExpanded, addPendingAttachment } = useAgentStore();
 
@@ -735,6 +1128,78 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     const updateMockupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const realtimePreviewTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+    // Merge Layer Logic
+    useEffect(() => {
+        if (isMerging && selectedIds.length > 1 && stageRef.current) {
+            const stage = stageRef.current.getStage();
+            const nodes = selectedIds
+                .map(id => stage.findOne('#' + id))
+                .filter(node => !!node) as Konva.Node[];
+
+            if (nodes.length === 0) return;
+
+            // Calculate bounding box in Stage Coordinate Space
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            nodes.forEach(node => {
+                const r = node.getClientRect({ relativeTo: stage });
+                minX = Math.min(minX, r.x);
+                minY = Math.min(minY, r.y);
+                maxX = Math.max(maxX, r.x + r.width);
+                maxY = Math.max(maxY, r.y + r.height);
+            });
+
+            // Avoid invalid bounds
+            if (minX === Infinity || maxX <= minX || maxY <= minY) return;
+
+            const width = maxX - minX;
+            const height = maxY - minY;
+
+            // Create temp layer for isolated rendering
+            const tempLayer = new Konva.Layer();
+            nodes.forEach(node => {
+                const clone = node.clone();
+                clone.visible(true);
+                clone.listening(false);
+                // Clear active selection effects/transformers? 
+                // Cloned node shouldn't have them as they are separate components.
+                tempLayer.add(clone);
+            });
+
+            // We need to add tempLayer to stage temporarily to render?
+            // Konva v8+ supports off-screen rendering if I recall, but adding to stage is safer for assets loading.
+            // Actually toDataURL works on detached nodes too?
+            // Let's try detached first.
+
+            const dataURL = tempLayer.toDataURL({
+                x: minX,
+                y: minY,
+                width: width,
+                height: height,
+                pixelRatio: 2 // High Quality
+            });
+
+            finishMerge({
+                id: uuidv4(),
+                type: 'image',
+                src: dataURL,
+                x: minX,
+                y: minY,
+                width: width,
+                height: height,
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0,
+                opacity: 1,
+                genStatus: 'idle',
+                visible: true,
+                locked: false,
+                name: '合并图层'
+            });
+
+            tempLayer.destroy();
+        }
+    }, [isMerging, selectedIds, finishMerge]);
+
     // ========== CUSTOM DRAG SYSTEM (Lovart.ai style) ==========
     // Use refs to avoid React re-renders during drag for smooth performance
     const dragStateRef = useRef<{
@@ -749,6 +1214,91 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         startPointerPos: { x: 0, y: 0 }
     });
 
+    const drawingRef = useRef<{
+        isDrawing: boolean
+        startX: number
+        startY: number
+        currentId: string | null
+    }>({
+        isDrawing: false,
+        startX: 0,
+        startY: 0,
+        currentId: null
+    });
+
+    const handleStageMouseDown = useCallback((e: any) => {
+        if (['rect', 'circle', 'triangle', 'star', 'text-rect', 'text-circle', 'text-bubble', 'text-arrow', 'text-arrow-left', 'text-other'].includes(tool)) {
+            const stage = e.target.getStage();
+            const pointer = stage.getPointerPosition();
+            if (!pointer) return;
+
+            const canvasX = (pointer.x - stagePos.x) / zoom;
+            const canvasY = (pointer.y - stagePos.y) / zoom;
+            const id = uuidv4();
+
+            let type: any = 'rect';
+            if (tool.includes('circle')) type = 'circle';
+            if (tool.includes('triangle')) type = 'triangle';
+            if (tool.includes('star')) type = 'star';
+
+            const nameMap: Record<string, string> = {
+                'rect': '矩形', 'circle': '圆形', 'triangle': '三角形', 'star': '星形',
+                'text-rect': '文本矩形', 'text-circle': '文本圆形', 'text-bubble': '对话框',
+                'text-arrow': '箭头', 'text-arrow-left': '左箭头', 'text-other': '其他'
+            };
+
+            drawingRef.current = {
+                isDrawing: true,
+                startX: canvasX,
+                startY: canvasY,
+                currentId: id
+            };
+
+            const newLayer = addLayer({
+                type,
+                name: nameMap[tool] || '形状',
+                x: canvasX,
+                y: canvasY,
+                width: 1,
+                height: 1,
+                fill: '#147DFF80',
+                stroke: '#147DFF',
+                strokeWidth: 2,
+                text: tool.startsWith('text-') ? 'Text' : undefined
+            });
+
+            drawingRef.current = {
+                isDrawing: true,
+                startX: canvasX,
+                startY: canvasY,
+                currentId: newLayer.id
+            };
+        } else if (['pencil', 'pen'].includes(tool)) {
+            const stage = e.target.getStage();
+            const pointer = stage.getPointerPosition();
+            if (!pointer) return;
+            const canvasX = (pointer.x - stagePos.x) / zoom;
+            const canvasY = (pointer.y - stagePos.y) / zoom;
+
+            const newLayer = addLayer({
+                type: 'path',
+                name: tool === 'pencil' ? '涂鸦' : '钢笔',
+                x: 0,
+                y: 0,
+                points: [canvasX, canvasY, canvasX, canvasY], // Start with point
+                stroke: '#000000',
+                strokeWidth: 2,
+                // tension: 0.5
+            });
+            drawingRef.current = {
+                isDrawing: true,
+                startX: canvasX,
+                startY: canvasY,
+                currentId: newLayer.id
+            };
+        }
+    }, [tool, stagePos, zoom, addLayer]);
+
     // Convert screen pointer position to canvas coordinates (accounting for zoom and pan)
     const screenToCanvas = useCallback((pointerPos: { x: number; y: number }) => {
         return {
@@ -762,6 +1312,9 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         // Don't drag if locked or using hand tool
         const layer = layers.find(l => l.id === layerId);
         if (!layer || layer.locked || tool === 'hand') return;
+
+        // Allow marking through (don't stop propagation/bubble)
+        if (tool === 'mark' || e.evt.ctrlKey || e.evt.metaKey) return;
 
         // Prevent stage drag
         e.cancelBubble = true;
@@ -784,17 +1337,45 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
     // Custom drag move - update element position AND provide mockup feedback
     const handleStageMouseMove = useCallback((e: any) => {
-        if (!dragStateRef.current.isDragging || !dragStateRef.current.draggedLayerId) {
+        const stage = e.target.getStage();
+        if (!stage) return;
+        const pointerPos = stage.getPointerPosition();
+        if (!pointerPos) return;
+        const canvasPos = screenToCanvas(pointerPos);
+
+        // Drawing Logic
+        if (drawingRef.current.isDrawing && drawingRef.current.currentId) {
+            const { startX, startY, currentId } = drawingRef.current;
+            if (['pencil', 'pen'].includes(tool)) {
+                const layer = layers.find(l => l.id === currentId);
+                if (layer && layer.points) {
+                    const newPoints = layer.points.concat([canvasPos.x, canvasPos.y]);
+                    updateLayer(currentId, { points: newPoints });
+                }
+                return;
+            }
+
+            const width = canvasPos.x - startX;
+            const height = canvasPos.y - startY;
+
+            // Normalize for negative drag
+            const newX = width > 0 ? startX : canvasPos.x;
+            const newY = height > 0 ? startY : canvasPos.y;
+            const absWidth = Math.abs(width);
+            const absHeight = Math.abs(height);
+
+            updateLayer(currentId, {
+                x: newX,
+                y: newY,
+                width: absWidth,
+                height: absHeight
+            });
             return;
         }
 
-        const stage = e.target.getStage();
-        if (!stage) return;
-
-        const pointerPos = stage.getPointerPosition();
-        if (!pointerPos) return;
-
-        const canvasPos = screenToCanvas(pointerPos);
+        if (!dragStateRef.current.isDragging || !dragStateRef.current.draggedLayerId) {
+            return;
+        }
 
         // 1. Move the Layer
         const dx = canvasPos.x - dragStateRef.current.startPointerPos.x;
@@ -877,9 +1458,44 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
 
 
-    // Custom drag end - 拖拽即自动应用，支持再次调整
     const handleStageMouseUp = useCallback(() => {
         setIsUiDragging(false);
+
+        if (drawingRef.current.isDrawing) {
+            drawingRef.current.isDrawing = false;
+            const currentId = drawingRef.current.currentId;
+
+            if (currentId) {
+                const layer = layers.find(l => l.id === currentId);
+                let isValid = true;
+                if (layer) {
+                    if (['rect', 'circle', 'triangle', 'star'].includes(layer.type)) {
+                        if ((layer.width || 0) < 5 && (layer.height || 0) < 5) {
+                            isValid = false;
+                        }
+                    } else if (layer.type === 'path') {
+                        if ((layer.points || []).length < 4) {
+                            isValid = false;
+                        }
+                    }
+                }
+
+                if (!isValid) {
+                    removeLayer(currentId);
+                    drawingRef.current.currentId = null;
+                    return;
+                }
+
+                selectLayer(currentId);
+
+                if (!['pencil', 'pen'].includes(tool)) {
+                    setTool('select');
+                }
+            }
+            drawingRef.current.currentId = null;
+            return;
+        }
+
 
         if (dragStateRef.current.isDragging) {
             console.log("Drag end, checking drops");
@@ -984,87 +1600,335 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     }, [updateLayer]);
 
     const handleLayerSelect = useCallback((id: string) => {
+        // Prevent selection switch when using mark tool OR text tool (to click-through for text placement)
+        if (tool === 'mark' || tool === 'text') return;
         selectLayer(id);
-    }, [selectLayer]);
+    }, [selectLayer, tool]);
 
     const handleStageClick = useCallback((e: any) => {
-        const clickedOnEmpty = e.target === e.target.getStage();
-        if (!clickedOnEmpty) return;
-
-        if (tool === 'select' || tool === 'hand' || tool === 'mark') {
-            const clickedOnEmptyStage = e.target === e.target.getStage();
-            if (clickedOnEmptyStage) {
-                selectLayer(null);
-                setContextMenu(null);
-            }
-            return;
-        }
-
         const stage = e.target.getStage();
         const point = stage.getPointerPosition();
+        if (!point) return;
 
-        // 将屏幕坐标转换为画布坐标
         const canvasX = (point.x - stagePos.x) / zoom;
         const canvasY = (point.y - stagePos.y) / zoom;
 
-        if (tool === 'rect') {
-            addLayer({ type: 'rect', x: canvasX - 50, y: canvasY - 50, width: 100, height: 100, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
-        } else if (tool === 'circle') {
-            addLayer({ type: 'circle', x: canvasX, y: canvasY, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
-        } else if (tool === 'triangle') {
-            addLayer({ type: 'triangle', x: canvasX, y: canvasY, radius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
-        } else if (tool === 'star') {
-            addLayer({ type: 'star', x: canvasX, y: canvasY, innerRadius: 25, outerRadius: 50, fill: '#147DFF80', stroke: '#147DFF', strokeWidth: 2 });
-        } else if (tool === 'text') {
-            addLayer({ type: 'text', x: canvasX - 50, y: canvasY - 10, text: 'Click to edit', fontSize: 20, fill: '#000000' });
-        } else if (tool === 'video-generator') {
-            // 创建视频生成框
+        // --- Handle Text Tool (Create Text on Click) ---
+        if (tool === 'text') {
+            const newId = uuidv4();
+            addLayer({
+                type: 'text',
+                name: '文本',
+                x: canvasX,
+                y: canvasY,
+                text: '在此输入',
+                fontSize: 20,
+                fill: '#000000',
+                fontFamily: 'Inter',
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0,
+                width: undefined, // Auto width (Point Text)
+                height: 24, // Default height estimate
+            });
+
+            // Immediately select and enter edit mode
+            selectLayer(newId);
+            setEditingTextId(newId);
+            setTool('select'); // Switch back to select tool
+
+            return;
+        }
+
+        // --- Handle Marking (Priority 1) ---
+        const isShortcutMark = e.evt.ctrlKey || e.evt.metaKey;
+        if (tool === 'mark' || isShortcutMark) {
+            // 🔥 Improved: find the layer under the pointer using Konva intersection
+            let clickedLayerId: string | undefined = undefined;
+            const clickedNode = stage.getIntersection(point);
+            if (clickedNode) {
+                const targetNode = clickedNode.id() ? clickedNode : clickedNode.findAncestor((n: any) => !!n.id());
+                if (targetNode) {
+                    const id = targetNode.id();
+                    if (layers.find(l => l.id === id)) {
+                        clickedLayerId = id;
+                        console.log('[Marker] 🎯 Target Layer identified:', id);
+                    }
+                }
+            }
+
+            // Fallback manual check if intersection fails
+            if (!clickedLayerId) {
+                for (const layer of [...layers].reverse()) {
+                    const layerLeft = layer.x;
+                    const layerRight = layer.x + (layer.width || 0) * (layer.scaleX || 1);
+                    const layerTop = layer.y;
+                    const layerBottom = layer.y + (layer.height || 0) * (layer.scaleY || 1);
+
+                    if (canvasX >= layerLeft && canvasX <= layerRight && canvasY >= layerTop && canvasY <= layerBottom) {
+                        clickedLayerId = layer.id;
+                        break;
+                    }
+                }
+            }
+
+            // Logic to capture isolated view
+            let dataUrl = '';
+
+            // Create the marker group for capture
+            const markerGroup = new Konva.Group({ x: canvasX, y: canvasY });
+            markerGroup.add(new Konva.Path({
+                data: 'M0 0C-4 0 -7 3 -7 7c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z',
+                fill: '#3B82F6',
+                scaleX: 2, scaleY: 2,
+                x: 0, y: -40,
+                listening: false
+            }));
+            markerGroup.add(new Konva.Text({
+                text: (markers.length + 1).toString(),
+                fontSize: 14, fontFamily: 'Arial', fontStyle: 'bold', fill: 'white',
+                width: 28, align: 'center', x: -14, y: -35,
+                listening: false
+            }));
+
+            // 🔥 Robust Contextual Capture: Find the largest container using logical canvas coordinates
+            let targetBox: { x: number, y: number, width: number, height: number } | null = null;
+            let maxArea = -1;
+
+            layers.forEach(l => {
+                if (!l.visible) return;
+                const node = stage.findOne('#' + l.id);
+                if (!node) return;
+
+                // Get logical bounds from node directly (handles rotation/scale)
+                const rect = node.getClientRect({ skipTransform: false });
+
+                // rect is in stage space (pixel space), converted to logical space if needed
+                // But toDataURL expects stage space. So let's stick to stage space.
+                const area = rect.width * rect.height;
+
+                // Check if point (stage space) is inside rect (stage space)
+                if (point.x >= rect.x && point.x <= rect.x + rect.width &&
+                    point.y >= rect.y && point.y <= rect.y + rect.height) {
+                    if (area > maxArea) {
+                        maxArea = area;
+                        targetBox = rect;
+                    }
+                }
+            });
+
+            if (targetBox) {
+                const box = targetBox as { x: number, y: number, width: number, height: number };
+                console.log('[Marker] Capturing contextual area (stage px):', box);
+
+                const tempLayer = new Konva.Layer();
+                stage.add(tempLayer);
+
+                // Add marker pin to the temp layer for the capture
+                const pinGroup = new Konva.Group({ x: canvasX, y: canvasY });
+                pinGroup.add(new Konva.Path({
+                    data: 'M0 0C-4 0 -7 3 -7 7c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z',
+                    fill: '#3B82F6', scaleX: 2, scaleY: 2, x: 0, y: -40, listening: false
+                }));
+                pinGroup.add(new Konva.Text({
+                    text: (markers.length + 1).toString(),
+                    fontSize: 14, fontFamily: 'Arial', fontStyle: 'bold', fill: 'white',
+                    width: 28, align: 'center', x: -14, y: -35, listening: false
+                }));
+                tempLayer.add(pinGroup);
+
+                // No padding for now to ensure we don't bleed out of bounds if it's already tight
+                // toDataURL takes parameters in stage (rendered) pixels
+                dataUrl = stage.toDataURL({
+                    x: box.x,
+                    y: box.y,
+                    width: box.width,
+                    height: box.height,
+                    pixelRatio: 2 // High res for AI
+                });
+
+                tempLayer.destroy();
+            }
+
+            if (!dataUrl) {
+                console.log('[Marker] Falling back to stage capture');
+                const tempLayer = new Konva.Layer();
+                stage.add(tempLayer);
+                tempLayer.add(markerGroup.clone());
+                dataUrl = stage.toDataURL({ pixelRatio: 1 });
+                tempLayer.destroy();
+            }
+
+            addMarker(canvasX, canvasY, dataUrl, clickedLayerId);
+            return;
+        }
+
+        const clickedOnEmpty = e.target === stage;
+        if (!clickedOnEmpty) return;
+
+        if (tool === 'select' || tool === 'hand') {
+            selectLayer(null);
+            setContextMenu(null);
+            return;
+        }
+
+        if (tool === 'video-generator') {
             const width = 1000;
             const height = 1000;
             const newLayer = addLayer({
-                type: 'video_gen_frame',
-                x: canvasX - width / 2,
-                y: canvasY - height / 2,
-                width,
-                height,
-                fill: 'rgba(59, 130, 246, 0.1)',
-                stroke: '#3B82F6',
-                strokeWidth: 2,
-                rotation: 0,
-                scaleX: 1,
-                scaleY: 1
+                type: 'video_gen_frame', name: '视频生成框', x: canvasX - width / 2, y: canvasY - height / 2,
+                width, height, fill: 'rgba(59, 130, 246, 0.1)', stroke: '#3B82F6', strokeWidth: 2,
+                rotation: 0, scaleX: 1, scaleY: 1
             });
-            // 自动选中新创建的图层
-            if (newLayer) {
-                selectLayer(newLayer.id);
-            }
-            // 切换回选择工具
+            if (newLayer) selectLayer(newLayer.id);
             setTool('select');
         } else if (tool === 'generator') {
-            // Create Image Generator Frame
             const width = 1024;
             const height = 1024;
             const newLayer = addLayer({
-                type: 'gen_frame',
-                x: canvasX - width / 2,
-                y: canvasY - height / 2,
-                width,
-                height,
-                fill: 'rgba(59, 130, 246, 0.05)',
-                stroke: '#3B82F6',
-                strokeWidth: 1,
-                rotation: 0,
-                scaleX: 1,
-                scaleY: 1
+                type: 'gen_frame', name: '图片生成框', x: canvasX - width / 2, y: canvasY - height / 2,
+                width, height, fill: 'rgba(59, 130, 246, 0.05)', stroke: '#3B82F6', strokeWidth: 1,
+                rotation: 0, scaleX: 1, scaleY: 1
             });
-            // Automatically select
-            if (newLayer) {
-                selectLayer(newLayer.id);
-            }
-            // Switch back to select
+            if (newLayer) selectLayer(newLayer.id);
             setTool('select');
         }
-    }, [tool, addLayer, selectLayer]);
+    }, [tool, stagePos, zoom, layers, markers.length, addMarker, addLayer, selectLayer, setTool, setEditingTextId]);
+
+    // Handle Snapshot Request
+    const { snapshotRequest, setCanvasSnapshot } = useCanvasStore();
+    useEffect(() => {
+        if (!snapshotRequest || !stageRef.current) return;
+
+        const stage = stageRef.current;
+        const currentScale = stage.scaleX();
+        const currentPos = stage.position();
+
+        const captureSnapshot = async () => {
+            console.log('[Canvas Snapshot] 开始截图，标记数量:', markers.length);
+
+            // 找到包含标记的图片层
+            // 策略：找到所有图片，然后找出哪张图片的边界包含了标记点
+            const allImages = stage.find('Image');
+            console.log('[Canvas Snapshot] 画布上的图片数量:', allImages.length);
+
+            let targetImage: any = null;
+
+            if (markers.length > 0 && allImages.length > 0) {
+                // 使用第一个标记来确定目标图片
+                const firstMarker = markers[0];
+                console.log('[Canvas Snapshot] 第一个标记位置:', firstMarker.x, firstMarker.y);
+
+                // 找到包含这个标记点的图片
+                for (const img of allImages) {
+                    const rect = img.getClientRect();
+                    console.log('[Canvas Snapshot] 检查图片边界:', rect);
+
+                    if (
+                        firstMarker.x >= rect.x &&
+                        firstMarker.x <= rect.x + rect.width &&
+                        firstMarker.y >= rect.y &&
+                        firstMarker.y <= rect.y + rect.height
+                    ) {
+                        targetImage = img;
+                        console.log('[Canvas Snapshot] ✅ 找到目标图片！');
+                        break;
+                    }
+                }
+            }
+
+            // 如果没找到目标图片，使用整个画布（降级方案）
+            if (!targetImage && allImages.length > 0) {
+                console.log('[Canvas Snapshot] ⚠️  未找到包含标记的图片，使用最大的图片');
+                // 使用面积最大的图片
+                targetImage = allImages.reduce((largest: any, current: any) => {
+                    const largestRect = largest.getClientRect();
+                    const currentRect = current.getClientRect();
+                    const largestArea = largestRect.width * largestRect.height;
+                    const currentArea = currentRect.width * currentRect.height;
+                    return currentArea > largestArea ? current : largest;
+                });
+            }
+
+            // Create a temporary layer for markers
+            const tempLayer = new Konva.Layer();
+            stage.add(tempLayer);
+
+            // Draw markers on the temp layer
+            markers.forEach(marker => {
+                // Pin Shape (inverted teardrop)
+                const pinGroup = new Konva.Group({
+                    x: marker.x,
+                    y: marker.y
+                });
+
+                const pinPath = new Konva.Path({
+                    data: 'M0 0C-4 0 -7 3 -7 7c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z',
+                    fill: '#3B82F6',
+                    scaleX: 2,
+                    scaleY: 2,
+                    x: 0,
+                    y: -40, // Offset to point at target
+                    shadowColor: 'black',
+                    shadowBlur: 5,
+                    shadowOpacity: 0.3,
+                    shadowOffsetY: 2
+                });
+
+                const text = new Konva.Text({
+                    text: marker.number.toString(),
+                    fontSize: 14,
+                    fontFamily: 'Arial',
+                    fontStyle: 'bold',
+                    fill: 'white',
+                    width: 28, // 14 * 2
+                    align: 'center',
+                    y: -35, // Centered in pin head
+                    x: -14
+                });
+
+                pinGroup.add(pinPath);
+                pinGroup.add(text);
+                tempLayer.add(pinGroup);
+            });
+
+            // Ensure layer is drawn
+            tempLayer.draw();
+
+            let dataUrl: string;
+
+            if (targetImage) {
+                // 🔥 只截取目标图片的区域
+                const rect = targetImage.getClientRect();
+                console.log('[Canvas Snapshot] 截取区域:', rect);
+
+                dataUrl = stage.toDataURL({
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                    pixelRatio: 2
+                });
+                console.log('[Canvas Snapshot] ✅ 已截取目标图片区域');
+            } else {
+                // 降级：截取整个画布
+                console.log('[Canvas Snapshot] ⚠️  降级：截取整个画布');
+                dataUrl = stage.toDataURL({
+                    pixelRatio: 2
+                });
+            }
+
+            // Cleanup
+            tempLayer.remove();
+
+            setCanvasSnapshot(dataUrl);
+            console.log('[Canvas Snapshot] ✅ 截图完成');
+        };
+
+        // Small delay to ensure render? No, Konva is synchronous usually but React effects run after paint.
+        requestAnimationFrame(captureSnapshot);
+
+    }, [snapshotRequest, markers, setCanvasSnapshot]);
 
     // Auto-save logic
     useEffect(() => {
@@ -1321,6 +2185,83 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
     // No grid background - clean solid color like lovart.ai
 
+    const renderLayer = useCallback((layer: any) => {
+        const isSelected = selectedIds.includes(layer.id)
+        const isEditing = editingTextId === layer.id
+
+        // Debug: Log video layers
+        if (layer.type === 'video') {
+            console.log('[Canvas] Rendering video layer:', layer.id, layer.src)
+        }
+
+        switch (layer.type) {
+            case 'group':
+                return (
+                    <GroupLayer
+                        key={layer.id}
+                        layer={layer}
+                        childrenLayers={layers.filter(l => l.parentId === layer.id)}
+                        isSelected={isSelected}
+                        onSelect={() => selectLayer(layer.id)}
+                        onChange={updateLayer}
+                        onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
+                        renderChild={renderLayer}
+                    />
+                )
+            case 'rect':
+                return <RectLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            case 'circle':
+                return <CircleLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            case 'triangle':
+                return <TriangleLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            case 'star':
+                return <StarLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            case 'text':
+                return <TextLayer
+                    key={layer.id}
+                    layer={{ ...layer, visible: layer.visible && !isEditing }} // Hide if editing
+                    isSelected={isSelected}
+                    onSelect={() => selectLayer(layer.id)}
+                    onChange={updateLayer}
+                    onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
+                    onEdit={() => setEditingTextId(layer.id)}
+                />
+            case 'image':
+                return <URLImageLayer
+                    key={layer.id}
+                    layer={{ ...layer, isMockupTarget: layer.id === mockupTargetId }} // Pass simple boolean
+                    isSelected={selectedIds.includes(layer.id)}
+                    onSelect={() => handleLayerSelect(layer.id)}
+                    onChange={handleLayerChange}
+                    onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
+                    onEdit={(id: string) => setEditingTextId(id)}
+                />
+            case 'video':
+                return <VideoLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            case 'path':
+                return <Line
+                    key={layer.id}
+                    points={layer.points || []}
+                    stroke={layer.stroke || '#000000'}
+                    strokeWidth={layer.strokeWidth || 2}
+                    lineCap="round"
+                    lineJoin="round"
+                    tension={0.5}
+                    onClick={() => selectLayer(layer.id)}
+                    draggable={tool === 'select'}
+                    onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
+                    onDragEnd={(e: any) => {
+                        updateLayer(layer.id, { x: e.target.x(), y: e.target.y() })
+                    }}
+                />
+            case 'gen_frame':
+            case 'video_gen_frame':
+                return <GenFrameLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
+            default:
+                return null
+        }
+    }, [selectedIds, editingTextId, layers, selectLayer, updateLayer, handleElementMouseDown, setEditingTextId, handleLayerChange, handleLayerSelect, mockupTargetId])
+
     // SSR placeholder - don't render canvas until client-side
     if (!isClient) {
         return (
@@ -1333,11 +2274,19 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     }
 
     return (
-        <div className={`relative flex-1 h-full bg-[#F5F5F7] overflow-hidden group/canvas
-            ${tool === 'video-generator' ? 'cursor-crosshair' : ''}
-        `}>
+        <div className={`relative flex-1 h-full bg-[#F5F5F7] overflow-hidden group/canvas`}>
             <Stage
                 ref={stageRef}
+                style={{
+                    cursor: (() => {
+                        if (tool === 'hand') return dragStateRef.current.isDragging ? 'grabbing' : 'grab'
+                        if (tool === 'pencil') return CURSOR_PENCIL
+                        if (tool === 'pen') return CURSOR_PEN
+                        if (tool === 'text') return 'text'
+                        if (['rect', 'circle', 'triangle', 'star', 'video-generator', 'generator', 'text-rect', 'text-circle', 'text-bubble', 'text-arrow', 'text-arrow-left', 'text-other'].includes(tool)) return 'crosshair'
+                        return 'default'
+                    })()
+                }}
                 width={stageWidth}
                 height={stageHeight}
                 x={stagePos.x}
@@ -1345,6 +2294,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 scaleX={zoom}
                 scaleY={zoom}
                 draggable={tool === 'hand' && !dragStateRef.current.isDragging}
+                onMouseDown={handleStageMouseDown}
                 onClick={handleStageClick}
                 onContextMenu={handleContextMenu}
                 onDragEnd={handleStageDragEnd}
@@ -1359,60 +2309,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                     {/* Render Background Image from 'imageUrl' prop if passed (legacy dashboard support) */}
                     {imageUrl && <URLImageLayer layer={{ id: 'bg', src: imageUrl, x: 0, y: 0, width: 500, height: 500 }} isSelected={false} onSelect={() => { }} onChange={() => { }} />}
 
-                    {layers.map((layer) => {
-                        const isSelected = selectedIds.includes(layer.id);
-                        const isEditing = editingTextId === layer.id;
-
-                        // Debug: Log video layers
-                        if (layer.type === 'video') {
-                            console.log('[Canvas] Rendering video layer:', layer.id, layer.src)
-                        }
-
-                        if (layer.type === 'rect') {
-                            return <RectLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'circle') {
-                            return <CircleLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'triangle') {
-                            return <TriangleLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'star') {
-                            return <StarLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'text') {
-                            return <TextLayer
-                                key={layer.id}
-                                layer={{ ...layer, visible: layer.visible && !isEditing }} // Hide if editing
-                                isSelected={isSelected}
-                                onSelect={() => selectLayer(layer.id)}
-                                onChange={updateLayer}
-                                onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
-                                onEdit={() => setEditingTextId(layer.id)}
-                            />
-                        }
-                        if (layer.type === 'image') {
-                            return <URLImageLayer
-                                key={layer.id}
-                                layer={{ ...layer, isMockupTarget: layer.id === mockupTargetId }} // Pass simple boolean
-                                isSelected={selectedIds.includes(layer.id)}
-                                onSelect={() => handleLayerSelect(layer.id)}
-                                onChange={handleLayerChange}
-                                onDragStart={(e: any) => handleElementMouseDown(e, layer.id)}
-                                onEdit={(id: string) => setEditingTextId(id)}
-                            />
-                        }
-                        if (layer.type === 'video') {
-                            return <VideoLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'gen_frame') {
-                            return <GenFrameLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        if (layer.type === 'video_gen_frame') {
-                            return <GenFrameLayer key={layer.id} layer={layer} isSelected={isSelected} onSelect={() => selectLayer(layer.id)} onChange={updateLayer} onDragStart={(e: any) => handleElementMouseDown(e, layer.id)} />
-                        }
-                        return null;
-                    })}
+                    {layers.filter(l => !l.parentId).map(renderLayer)}
 
                     {/* 实时 Mockup 预览图层 */}
                     {mockupState === 'mockup_mode' && mockupTargetId && useCanvasStore.getState().mockupRealtimePreviewUrl && (() => {
@@ -1563,28 +2460,44 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 const layer = layers.find(l => l.id === editingTextId);
                 if (!layer) return null;
 
+                let measuredWidth = layer.width;
+                let measuredHeight = (layer.fontSize || 20) * 1.2;
+
+                if (stageRef.current) {
+                    const textNode = stageRef.current.findOne('#' + layer.id)?.findOne('Text');
+                    if (textNode) {
+                        if (!measuredWidth) measuredWidth = textNode.width();
+                        measuredHeight = textNode.height();
+                    }
+                }
+
                 // transform style
                 const style: React.CSSProperties = {
                     position: 'absolute',
                     left: `${(layer.x * zoom + stagePos.x)}px`,
                     top: `${(layer.y * zoom + stagePos.y)}px`,
-                    width: `${(layer.width || 20) * zoom * (layer.scaleX || 1)}px`,
-                    height: `${(layer.fontSize || 20) * 1.5 * zoom * (layer.scaleY || 1)}px`, // Adequate height
+                    width: `${(measuredWidth || 20) * zoom * (layer.scaleX || 1)}px`,
+                    height: `${(measuredHeight || 20) * zoom * (layer.scaleY || 1)}px`,
                     fontSize: `${(layer.fontSize || 20) * zoom * Math.abs(layer.scaleY || 1)}px`,
-                    lineHeight: layer.lineHeight || 1,
-                    fontFamily: layer.fontFamily || 'sans-serif',
+                    lineHeight: layer.lineHeight || 1.2,
+                    fontFamily: layer.fontFamily || 'Inter, sans-serif',
                     color: layer.fill || 'black',
+                    textAlign: (layer.textAlign || 'left') as any,
+                    fontWeight: layer.fontStyle?.includes('bold') ? 'bold' : 'normal',
+                    fontStyle: layer.fontStyle?.includes('italic') ? 'italic' : 'normal',
+                    textDecoration: layer.textDecoration || 'none',
                     transform: `rotate(${layer.rotation}deg)`,
                     transformOrigin: 'top left',
                     background: 'transparent',
-                    border: '1px dashed #147DFF',
+                    border: '1px solid #147DFF',
                     padding: '0px',
                     margin: '0px',
                     outline: 'none',
                     resize: 'none',
                     overflow: 'hidden',
                     zIndex: 1000,
-                    whiteSpace: 'pre-wrap'
+                    whiteSpace: layer.width ? 'pre-wrap' : 'nowrap',
+                    display: 'block'
                 };
 
                 return (
@@ -1771,6 +2684,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                     {/* Show TextToolbar for single text layer */}
                                     {layer?.type === 'text' ? (
                                         !isQuickEditing && <TextToolbar x={centerScreenX} y={screenY} />
+                                    ) : ['rect', 'circle', 'triangle', 'star', 'path', 'text-rect', 'text-circle', 'text-bubble', 'text-arrow', 'text-arrow-left', 'text-other'].includes(layer?.type || '') ? (
+                                        !isQuickEditing && <ShapeToolbar />
                                     ) : layer?.type === 'gen_frame' || layer?.type === 'video_gen_frame' ? (
                                         // 不显示任何工具栏（gen_frame 和 video_gen_frame 有自己的 overlay）
                                         null
@@ -1831,6 +2746,53 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
             {layers.filter(l => l.type === 'video_gen_frame' && selectedIds.includes(l.id)).map(layer => (
                 <VideoGeneratorOverlay key={`video-overlay-${layer.id}`} layerId={layer.id} />
             ))}
+
+            {/* Visual Markers Overlay */}
+            {markers.map((marker) => {
+                let x = marker.x;
+                let y = marker.y;
+
+                // Sync with layer position if sticky
+                if (marker.layerId && marker.relX !== undefined && marker.relY !== undefined) {
+                    const layer = layers.find(l => l.id === marker.layerId);
+                    if (layer) {
+                        x = layer.x + marker.relX;
+                        y = layer.y + marker.relY;
+                    }
+                }
+
+                const screenX = x * zoom + stagePos.x;
+                const screenY = y * zoom + stagePos.y;
+                return (
+                    <div
+                        key={marker.id}
+                        className="absolute z-[100] group cursor-pointer"
+                        style={{
+                            left: `${screenX}px`,
+                            top: `${screenY}px`,
+                            transform: 'translate(-50%, -100%)' // Center horizontally, place tip at bottom
+                        }}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                        }}
+                    >
+                        <div className="relative flex items-center justify-center transition-transform hover:scale-110 drop-shadow-md">
+                            {/* Locator Icon (MapPin style) */}
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                                className="w-8 h-8 text-blue-500"
+                            >
+                                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
+                            </svg>
+                            {/* Number centered in the top part of the pin */}
+                            <span className="absolute top-1.5 text-[11px] font-bold text-white text-center w-full leading-none">
+                                {marker.number}
+                            </span>
+                        </div>
+                    </div>
+                );
+            })}
 
             {/* Explode Edit Mode Controls */}
             {isExploding && <ExplodeControlPanel />}

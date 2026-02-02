@@ -2,10 +2,11 @@
 
 import { useState, useRef, useEffect } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
+import { parsePsd } from "@/lib/utils/psd-utils"
 import {
     MousePointer2,
     Hand,
-    Bookmark,
+    MapPin,
     Square,
     Circle,
     Triangle,
@@ -17,33 +18,39 @@ import {
     Pencil,
     Sparkles,
     Plus,
-    Image,
+    Image as ImageIcon,
     Video,
     Palette,
-    Hexagon
+    ShoppingBag,
+    Stamp,
+    Layout,
+    Clapperboard,
+    Film,
+    Layers,
+    ArrowLeft
 } from "lucide-react"
 
 type ToolType = 'select' | 'hand' | 'mark' | 'rect' | 'circle' | 'triangle' | 'star' |
     'text-rect' | 'text-circle' | 'text-bubble' | 'text-arrow' | 'text-other' |
     'text' | 'pencil' | 'pen' | 'generator' | 'video-generator' |
-    'new' | 'upload-image' | 'upload-video' | 'smart-board'
+    'new' | 'upload-image' | 'upload-video' | 'smart-board' | 'text-arrow-left'
 
 interface SubMenuItem {
     id: ToolType
-    icon: any
+    icon?: any
     label: string
     shortcut?: string
 }
 
 const SUB_MENUS: Record<string, SubMenuItem[]> = {
     select: [
-        { id: 'select', icon: MousePointer2, label: 'Select', shortcut: 'V' },
-        { id: 'hand', icon: Hand, label: 'Hand tool', shortcut: 'H' },
-        { id: 'mark', icon: Bookmark, label: 'Mark', shortcut: 'M' }
+        { id: 'select', icon: MousePointer2, label: '选择', shortcut: 'V' },
+        { id: 'hand', icon: Hand, label: '平移画布', shortcut: 'H' },
+        { id: 'mark', icon: MapPin, label: '标记', shortcut: 'M' }
     ],
     plus: [
-        { id: 'new', icon: Plus, label: '新建' },
-        { id: 'upload-image', icon: Image, label: '上传图片' },
+        { id: 'new', label: '新增' },
+        { id: 'upload-image', icon: ImageIcon, label: '上传图片' },
         { id: 'upload-video', icon: Video, label: '上传视频' },
         { id: 'smart-board', icon: Palette, label: '智能画板', shortcut: 'F' }
     ],
@@ -57,16 +64,21 @@ const SUB_MENUS: Record<string, SubMenuItem[]> = {
         { id: 'text-rect', icon: Square, label: '矩形' },
         { id: 'text-circle', icon: Circle, label: '圆形' },
         { id: 'text-bubble', icon: MessageSquare, label: '对话框' },
-        { id: 'text-arrow', icon: ArrowRight, label: '箭头' },
-        { id: 'text-other', icon: Star, label: '其他' }
+        { id: 'text-arrow-left', icon: ArrowLeft, label: '左箭头' },
+        { id: 'text-arrow', icon: ArrowRight, label: '右箭头' } // Assuming this is right arrow
     ],
     pen: [
-        { id: 'pencil', icon: Pencil, label: '铅笔', shortcut: 'P' },
+        { id: 'pencil', icon: Pencil, label: '铅笔', shortcut: '⇧P' },
         { id: 'pen', icon: PenTool, label: '钢笔', shortcut: 'P' }
     ]
 }
 
-export function LeftToolbar() {
+interface LeftToolbarProps {
+    isLayersOpen?: boolean
+    onToggleLayers?: () => void
+}
+
+export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) {
     const { tool, setTool, addLayer } = useCanvasStore()
     const [expandedMenu, setExpandedMenu] = useState<string | null>(null)
     const [selectedTools, setSelectedTools] = useState<Record<string, ToolType>>({
@@ -94,6 +106,7 @@ export function LeftToolbar() {
 
             addLayer({
                 type: 'gen_frame',
+                name: '智能画板',
                 x: viewportCenterX - width / 2,
                 y: viewportCenterY - height / 2,
                 width,
@@ -113,6 +126,40 @@ export function LeftToolbar() {
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, type: 'image' | 'video') => {
         const file = e.target.files?.[0]
         if (!file) return
+
+        // PSD Handling
+        if (type === 'image' && file.name.toLowerCase().endsWith('.psd')) {
+            try {
+                const newLayers = await parsePsd(file)
+                const { layers, setLayers, selectLayer, initialize } = useCanvasStore.getState()
+
+                // If canvas is empty, maybe use initialize?
+                // But let's just append for now to be safe.
+                // Actually, if we import a PSD, we might want to respect its Z-index order which is relative to itself.
+                // Our parsePsd returns layers in bottom-to-top order.
+                // Appending them to end of array puts them on TOP of current canvas.
+
+                // If it's a fresh project (layers.length <= 1 (bg)), maybe replace?
+                // But let's just append.
+
+                setLayers([...layers, ...newLayers])
+
+                // Select the PSD content (maybe create a group wrapper? parsePsd returns flat list)
+                // Let's select the last added layer.
+                if (newLayers.length > 0) {
+                    // selectLayer(newLayers[newLayers.length - 1].id)
+                }
+
+                e.target.value = ''
+                return
+            } catch (error) {
+                console.error("Failed to parse PSD:", error)
+                // Fallback or alert?
+                alert("Failed to parse PSD file")
+                e.target.value = ''
+                return
+            }
+        }
 
         // Helper function to calculate center position
         const getCenteredPosition = (width: number, height: number) => {
@@ -157,6 +204,7 @@ export function LeftToolbar() {
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'image',
+                    name: `上传图片 ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -172,6 +220,7 @@ export function LeftToolbar() {
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'video',
+                    name: `上传视频 ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -193,6 +242,7 @@ export function LeftToolbar() {
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'image',
+                    name: `上传图片 ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -208,6 +258,7 @@ export function LeftToolbar() {
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'video',
+                    name: `上传视频 ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -233,13 +284,22 @@ export function LeftToolbar() {
     }
 
     return (
-        <aside className="w-14 bg-white/90 backdrop-blur shadow-[0_4px_24px_rgba(0,0,0,0.06)] border border-gray-100/50 rounded-2xl flex flex-col items-center py-3 gap-2">
+        <aside className="fixed left-4 top-1/2 -translate-y-1/2 w-12 bg-white rounded-2xl shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-gray-100 flex flex-col items-center py-2 gap-1 h-auto pointer-events-auto z-[60]">
+            {/* Layers Toggle */}
+            <ToolbarButton
+                icon={Layers}
+                label="图层"
+                active={isLayersOpen}
+                onClick={onToggleLayers || (() => { })}
+            />
+            <div className="w-6 h-px bg-gray-100 my-0.5" />
+
             {/* Select Tool with Submenu */}
             <ToolbarButtonWithMenu
                 menuKey="select"
-                icon={MousePointer2}
-                label="Select"
-                shortcut="V"
+                icon={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.icon || MousePointer2}
+                label={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.label || "选择"}
+                shortcut={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.shortcut || "V"}
                 active={['select', 'hand', 'mark'].includes(tool)}
                 expanded={expandedMenu === 'select'}
                 selectedTool={selectedTools.select}
@@ -265,31 +325,13 @@ export function LeftToolbar() {
 
             <div className="w-8 h-px bg-gray-100 my-1" />
 
-            {/* Shape Tool with Submenu */}
-            <ToolbarButtonWithMenu
-                menuKey="shape"
-                icon={Square}
-                label="形状"
-                active={['rect', 'circle', 'triangle', 'star'].includes(tool)}
+            {/* Shape Tool with Combined Menu */}
+            <ShapeToolbarButton
+                active={['rect', 'circle', 'triangle', 'star', 'text-rect', 'text-circle', 'text-bubble', 'text-arrow', 'text-arrow-left'].includes(tool)}
                 expanded={expandedMenu === 'shape'}
                 selectedTool={selectedTools.shape}
-                subMenu={SUB_MENUS.shape}
                 onMainClick={() => handleMainButtonClick('shape', true)}
                 onSubItemClick={(toolId) => handleToolClick('shape', toolId)}
-                onClose={() => setExpandedMenu(null)}
-            />
-
-            {/* Shape Text Tool with Submenu */}
-            <ToolbarButtonWithMenu
-                menuKey="shapeText"
-                icon={MessageSquare}
-                label="形状文本"
-                active={['text-rect', 'text-circle', 'text-bubble', 'text-arrow', 'text-other'].includes(tool)}
-                expanded={expandedMenu === 'shapeText'}
-                selectedTool={selectedTools.shapeText}
-                subMenu={SUB_MENUS.shapeText}
-                onMainClick={() => handleMainButtonClick('shapeText', true)}
-                onSubItemClick={(toolId) => handleToolClick('shapeText', toolId)}
                 onClose={() => setExpandedMenu(null)}
             />
 
@@ -316,23 +358,19 @@ export function LeftToolbar() {
                 onClose={() => setExpandedMenu(null)}
             />
 
-            {/* Generator Tool (No Submenu) */}
             <ToolbarButton
-                icon={Sparkles}
-                label="图像生成器"
-                shortcut="A"
+                icon={ImageIcon}
+                label="图片生成器"
                 active={tool === 'generator'}
                 onClick={() => handleMainButtonClick('generator', false)}
-                className="bg-black text-white hover:bg-gray-800"
             />
 
             {/* Video Generator (No Submenu) */}
             <ToolbarButton
-                icon={Video}
+                icon={Film}
                 label="视频生成器"
                 active={tool === 'video-generator'}
                 onClick={() => handleMainButtonClick('video-generator', false)}
-                className="bg-black text-white hover:bg-gray-800"
             />
 
             {/* Hidden File Inputs */}
@@ -340,7 +378,7 @@ export function LeftToolbar() {
                 type="file"
                 ref={imageInputRef}
                 className="hidden"
-                accept="image/*"
+                accept=".jpg,.jpeg,.png,.gif,.webp,.svg,.psd"
                 onChange={(e) => handleFileChange(e, 'image')}
             />
             <input
@@ -368,7 +406,7 @@ function ToolbarButton({ icon: Icon, label, shortcut, active, onClick, className
         <button
             onClick={onClick}
             className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all group relative
-            ${active ? 'bg-black text-white shadow-md' : className || 'text-gray-500 hover:bg-gray-100 hover:text-black'}
+            ${active ? 'bg-gray-100 text-black' : className || 'text-gray-500 hover:bg-gray-100 hover:text-black'}
             `}
             title={label}
         >
@@ -403,6 +441,7 @@ function ToolbarButtonWithMenu({
     shortcut,
     active,
     expanded,
+    selectedTool,
     subMenu,
     onMainClick,
     onSubItemClick,
@@ -413,7 +452,7 @@ function ToolbarButtonWithMenu({
             <button
                 onClick={onMainClick}
                 className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all group relative
-                ${active ? 'bg-black text-white shadow-md' : 'text-gray-500 hover:bg-gray-100 hover:text-black'}
+                ${active ? 'bg-gray-100 text-black' : 'text-gray-500 hover:bg-gray-100 hover:text-black'}
                 `}
                 title={label}
             >
@@ -435,20 +474,96 @@ function ToolbarButtonWithMenu({
                         className="fixed inset-0 z-40"
                         onClick={onClose}
                     />
-                    <div className="absolute left-14 top-0 bg-white rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.15)] border border-gray-100/50 py-1.5 z-50 min-w-[160px] overflow-hidden">
+                    <div className="absolute left-14 top-0 bg-white rounded-xl shadow-[0_4px_24px_rgba(0,0,0,0.08)] border-0 py-1.5 z-50 min-w-[160px] overflow-hidden">
                         {subMenu.map((item) => (
                             <button
                                 key={item.id}
                                 onClick={() => onSubItemClick(item.id)}
-                                className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 text-left text-sm transition-colors"
+                                className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 text-left transition-colors group/item"
                             >
-                                <item.icon className="w-4 h-4 text-gray-600" />
-                                <span className="flex-1 text-gray-700 font-medium">{item.label}</span>
+                                {item.icon && <item.icon className={`w-4 h-4 ${active && selectedTool === item.id ? 'text-black' : 'text-gray-500 group-hover/item:text-black'}`} />}
+                                <span className={`flex-1 text-[13px] font-medium ${!item.icon ? 'px-1' : ''} ${active && selectedTool === item.id ? 'text-black' : 'text-gray-600 group-hover/item:text-black'}`}>
+                                    {item.label}
+                                </span>
                                 {item.shortcut && (
-                                    <span className="text-xs text-gray-400 bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{item.shortcut}</span>
+                                    <span className="text-xs text-gray-400">{item.shortcut}</span>
                                 )}
                             </button>
                         ))}
+                    </div>
+                </>
+            )}
+        </div>
+    )
+}
+
+function ShapeToolbarButton({
+    active,
+    expanded,
+    selectedTool,
+    onMainClick,
+    onSubItemClick,
+    onClose
+}: Omit<ToolbarButtonWithMenuProps, 'menuKey' | 'icon' | 'label' | 'subMenu'>) {
+    // Current Icon logic: Find icon in shape or shapeText
+    let CurrentIcon = Square
+    const allShapeTools = [...SUB_MENUS.shape, ...SUB_MENUS.shapeText]
+    const found = allShapeTools.find(t => t.id === selectedTool)
+    if (found?.icon) CurrentIcon = found.icon
+
+    return (
+        <div className="relative">
+            <button
+                onClick={onMainClick}
+                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all group relative
+                ${active ? 'bg-gray-100 text-black' : 'text-gray-500 hover:bg-gray-100 hover:text-black'}
+                `}
+                title="形状"
+            >
+                <CurrentIcon className="w-5 h-5" />
+            </button>
+
+            {/* Expanded Menu */}
+            {expanded && (
+                <>
+                    <div
+                        className="fixed inset-0 z-40"
+                        onClick={onClose}
+                    />
+                    <div className="absolute left-14 top-0 bg-white rounded-xl shadow-[0_4px_24px_rgba(0,0,0,0.12)] border-0 p-3 z-50 min-w-[200px]">
+                        {/* 形状 Section */}
+                        <div className="text-xs text-gray-400 mb-2 px-1">形状</div>
+                        <div className="flex bg-gray-50/50 rounded-lg p-1.5 mb-3 gap-1">
+                            {SUB_MENUS.shape.map((item) => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => onSubItemClick(item.id)}
+                                    className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors
+                                    ${selectedTool === item.id ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}
+                                    `}
+                                    title={item.label}
+                                >
+                                    {item.icon && <item.icon className="w-4 h-4" />}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* 形状文本 Section */}
+                        <div className="text-xs text-gray-400 mb-2 px-1">形状文本</div>
+                        <div className="flex bg-gray-50/50 rounded-lg p-1.5 gap-1">
+                            {SUB_MENUS.shapeText.map((item) => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => onSubItemClick(item.id)}
+                                    className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors
+                                    ${selectedTool === item.id ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}
+                                    `}
+                                    title={item.label}
+                                >
+                                    {item.icon && <item.icon className="w-4 h-4" />}
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 </>
             )}

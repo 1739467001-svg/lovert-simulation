@@ -158,7 +158,7 @@ export class VisionAIProvider {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: process.env.VOLCENGINE_VISION_MODEL || 'doubao-vision-pro-32k',
+                model: process.env.VOLCENGINE_MODEL_IMAGE || 'doubao-seedream-4.5',
                 messages: [
                     {
                         role: 'user',
@@ -183,7 +183,7 @@ export class VisionAIProvider {
 
         return {
             content: responseContent,
-            model: process.env.VOLCENGINE_VISION_MODEL || 'doubao-vision-pro-32k',
+            model: process.env.VOLCENGINE_MODEL_IMAGE || 'doubao-seedream-4.5',
             provider: 'Volcengine Vision'
         }
     }

@@ -114,6 +114,7 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
             const { id, visible, locked, ...layerData } = clipboardLayer
             addLayer({
                 ...layerData,
+                name: layerData.name ? `${layerData.name} (副本)` : `粘贴图层 ${new Date().toLocaleTimeString()}`,
                 x: layerData.x + 20,
                 y: layerData.y + 20
             })
@@ -176,7 +177,7 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
             // 导出
             const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png'
             const dataUrl = canvas.toDataURL(mimeType, 0.95)
-            
+
             // 下载
             const link = document.createElement('a')
             link.download = `layer-${selectedLayer.id}.${format}`
@@ -289,7 +290,7 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
                 onClick={() => { toggleLock(selectedId); onClose(); }}
             />
 
-            <div 
+            <div
                 className="relative"
                 onMouseEnter={() => setExportSubmenuOpen(true)}
                 onMouseLeave={() => setExportSubmenuOpen(false)}
@@ -298,10 +299,10 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
                     icon={Download}
                     label="导出"
                     hasSubmenu
-                    onClick={() => {}}
+                    onClick={() => { }}
                 />
                 {exportSubmenuOpen && (
-                    <div 
+                    <div
                         className="absolute top-0 ml-1 bg-white rounded-xl shadow-xl border border-gray-100 py-1 w-32 z-[101]"
                         style={{
                             // 如果右侧空间不足，显示在左侧
@@ -313,7 +314,7 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
                         <MenuItem label="PNG" onClick={() => handleExport('png')} />
                         <MenuItem label="JPG" onClick={() => handleExport('jpg')} />
                         <MenuItem label="SVG" onClick={() => handleExport('svg')} disabled />
-                </div>
+                    </div>
                 )}
             </div>
 

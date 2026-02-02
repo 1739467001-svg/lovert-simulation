@@ -20,11 +20,28 @@ export class AlibabaProvider implements ModelProvider {
             throw new Error('Alibaba Cloud API Key not configured')
         }
 
-        // Determine if we should use Qwen Image Max based on style or explicit request in metadata if we had it
-        // For now, let's use a simple heuristic or check if we can pass model in options
-        const isQwenMax = options.style === 'qwen-image-max' || (options as any).model === 'qwen-image-max'
+        const modelName = (options as any).model || '';
+        const isQwenEdit = modelName.includes('qwen-image-edit');
+        const isQwenMax = options.style === 'qwen-image-max' || modelName.includes('qwen-image-max') || modelName === 'alibaba-qwen-max';
 
         try {
+            if (isQwenEdit) {
+                // If it's an edit model, we MUST have reference images
+                if (options.referenceImages && options.referenceImages.length > 0) {
+                    const imageUrl = await this.editImage(options.referenceImages, prompt);
+                    return {
+                        imageUrl,
+                        model: modelName || (process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201'),
+                        provider: 'Alibaba Cloud',
+                        generationTime: Date.now() - startTime,
+                        revisedPrompt: prompt
+                    }
+                } else {
+                    console.warn('[AlibabaProvider] Qwen Image Edit requested but no reference images provided. Falling back to Qwen Image Max.');
+                    // Fallthrough to standard generation
+                }
+            }
+
             if (isQwenMax) {
                 return await this.generateQwenMax(prompt, options, startTime)
             }
@@ -327,7 +344,13 @@ export class AlibabaProvider implements ModelProvider {
         throw new Error('No task ID in legacy segmentation response')
     }
     async editImage(imageUrls: string[], prompt: string) {
+        console.log('========================================')
+        console.log('[阿里云 editImage] 开始图片编辑')
+        console.log('[阿里云 editImage] 图片数量:', imageUrls.length)
+        console.log('[阿里云 editImage] 编辑指令:', prompt)
+
         const finalImages = await Promise.all(imageUrls.map(url => this.ensurePublicUrl(url)));
+        console.log('[阿里云 editImage] ✅ 图片URL处理完成，准备调用API')
 
         // Build content array: images first, then text prompt
         const content = [
@@ -335,12 +358,17 @@ export class AlibabaProvider implements ModelProvider {
             { text: prompt }
         ]
 
-        console.log(`[AlibabaProvider] Calling qwen-image-edit-max with ${finalImages.length} images`)
-        console.log(`[AlibabaProvider] Prompt: ${prompt}`)
+        console.log(`[阿里云 editImage] 📦 请求内容: ${finalImages.length} 张图片 + 文本指令`)
 
         // Use sync mode (no X-DashScope-Async header) for faster response
         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-        const response = await fetch(`${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`, {
+        const apiUrl = `${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`
+
+        console.log('[阿里云 editImage] 🌐 API地址:', apiUrl)
+        console.log('[阿里云 editImage] 🤖 使用模型:', process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201')
+        console.log('[阿里云 editImage] 🚀 发送请求...')
+
+        const response = await fetch(apiUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -368,10 +396,14 @@ export class AlibabaProvider implements ModelProvider {
         })
 
         const data = await response.json()
-        console.log('[AlibabaProvider] Edit Image Response:', JSON.stringify(data, null, 2))
+
+        console.log('[阿里云 editImage] 📥 收到响应')
+        console.log('[阿里云 editImage] HTTP状态:', response.status, response.ok ? '✅' : '❌')
+        console.log('[阿里云 editImage] 响应数据:', JSON.stringify(data, null, 2))
 
         if (!response.ok) {
-            console.error('[AlibabaProvider] Edit Image API Error:', JSON.stringify(data))
+            console.error('[阿里云 editImage] ❌❌❌ API错误')
+            console.error('[阿里云 editImage] 错误详情:', JSON.stringify(data, null, 2))
             throw new Error(data.message || 'Failed to edit image')
         }
 
@@ -380,16 +412,24 @@ export class AlibabaProvider implements ModelProvider {
         const outputUrl = data.output?.choices?.[0]?.message?.content?.[0]?.image;
 
         if (outputUrl) {
-            console.log('[AlibabaProvider] Got output image:', outputUrl)
+            console.log('[阿里云 editImage] ✅✅✅ 编辑成功！')
+            console.log('[阿里云 editImage] 🖼️  结果图片URL:', outputUrl)
+            console.log('========================================')
             return outputUrl;
         }
 
         // Fallback: if async mode was triggered, poll for result
         if (data.output?.task_id) {
-            console.log(`[AlibabaProvider] Got task_id: ${data.output.task_id}, polling...`)
-            return this.pollTaskResult(data.output.task_id)
+            console.log(`[阿里云 editImage] ⏳ 异步模式，任务ID: ${data.output.task_id}`)
+            console.log('[阿里云 editImage] 开始轮询结果...')
+            const result = await this.pollTaskResult(data.output.task_id)
+            console.log('[阿里云 editImage] ✅ 轮询完成，获得结果')
+            console.log('========================================')
+            return result
         }
 
+        console.error('[阿里云 editImage] ❌ 响应中没有图片URL')
+        console.log('========================================')
         throw new Error('No image in response from qwen-image-edit-max')
     }
 

@@ -23,6 +23,7 @@ export function ModelSelector() {
         ModelType.NEWCOIN_GEMINI,  // Gemini 3 Pro Image (Nano Banana Pro) - 优先使用
         ModelType.ALIBABA_TONGYI,
         ModelType.ALIBABA_QWEN_MAX,
+        ModelType.ALIBABA_QWEN_EDIT,
         ModelType.VOLCENGINE_DOUBAO,
         ModelType.REPLICATE_FLUX_PRO,
         ModelType.REPLICATE_FLUX_SCHNELL,

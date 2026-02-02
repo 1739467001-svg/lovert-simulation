@@ -29,7 +29,9 @@ const FONTS = [
     { name: "Verdana", label: "Verdana" },
 ]
 
-const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96]
+const FONT_SIZES = [
+    12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224
+]
 
 const COLORS = [
     "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF",
@@ -167,7 +169,7 @@ export function TextToolbar({ x, y }: TextToolbarProps) {
                     onClick={() => setSizeDropdownOpen(!sizeDropdownOpen)}
                     className="flex items-center gap-1 px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100 rounded-lg min-w-[60px] justify-between"
                 >
-                    <span>{selectedLayer.fontSize || 16}</span>
+                    <span>{Math.round(selectedLayer.fontSize || 16)}</span>
                     <ChevronDown className="w-3 h-3 text-gray-400" />
                 </button>
                 {sizeDropdownOpen && (

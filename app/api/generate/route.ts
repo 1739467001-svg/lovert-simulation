@@ -11,7 +11,15 @@ export async function POST(request: NextRequest) {
         const body = await request.json()
         const { prompt, model, width, height, quality, agentType, images, referenceImages, context } = body
 
+        console.log('========================================')
+        console.log('[图片生成 API] 收到生成请求')
+        console.log('[图片生成 API] 模型:', model)
+        console.log('[图片生成 API] Agent:', agentType || 'lumen')
+        console.log('[图片生成 API] 提示词长度:', prompt?.length || 0)
+        console.log('[图片生成 API] 提示词:', prompt)
+
         if (!prompt) {
+            console.log('[图片生成 API] ❌ 错误：缺少提示词')
             return NextResponse.json(
                 { error: 'Prompt is required' },
                 { status: 400 }
@@ -21,9 +29,11 @@ export async function POST(request: NextRequest) {
         // 兼容两种参数名：images 和 referenceImages
         const finalImages = images || referenceImages
 
-        console.log(`[API /generate] Agent: ${agentType || 'lumen'}`)
-        console.log(`[API /generate] Has images: ${!!(finalImages && finalImages.length > 0)}`)
-        console.log(`[API /generate] Prompt length: ${prompt.length}`)
+        if (finalImages && finalImages.length > 0) {
+            console.log('[图片生成 API] 📷 参考图片数量:', finalImages.length)
+        } else {
+            console.log('[图片生成 API] 📷 无参考图片（纯文本生成）')
+        }
 
         // Map UI model names to ModelType
         // 使用用户选择的模型，不做自动降级
@@ -42,6 +52,8 @@ export async function POST(request: NextRequest) {
             modelType = ModelType.ALIBABA_TONGYI
         } else if (model === 'Qwen Image Max' || model === 'alibaba-qwen-max') {
             modelType = ModelType.ALIBABA_QWEN_MAX
+        } else if (model === 'qwen-image-edit-max' || model === 'qwen-image-edit-plus') {
+            modelType = ModelType.ALIBABA_QWEN_EDIT
         } else if (model === 'Doubao Seedream' || model === 'volcengine-doubao') {
             modelType = ModelType.VOLCENGINE_DOUBAO
         } else if (model === 'Doubao Seedance' || model === 'volcengine-doubao-video') {
@@ -60,9 +72,9 @@ export async function POST(request: NextRequest) {
         let imageUnderstanding = ''
         if (finalImages && finalImages.length > 0 && !useKling) {
             console.log(`[API /generate] Analyzing ${finalImages.length} reference images with Vision AI...`)
-            
+
             const agentPersona = agentType ? AGENT_PERSONAS[agentType as AgentType] : AGENT_PERSONAS[AgentType.LUMEN]
-            
+
             const visionPrompt = `You are ${agentPersona.name}, ${agentPersona.role}.
 
 Analyze these reference images in detail for design generation:
@@ -84,7 +96,7 @@ Provide a detailed analysis that will help generate an image that matches the re
                     prompt: visionPrompt,
                     maxTokens: 2000
                 })
-                
+
                 imageUnderstanding = visionResult.content
                 console.log(`[API /generate] Vision analysis complete (${visionResult.provider})`)
                 console.log(`[API /generate] Analysis length: ${imageUnderstanding.length} chars`)
@@ -130,11 +142,11 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
 
         console.log(`[API /generate] Final prompt length: ${antiWatermarkPrompt.length} chars`)
         console.log(`[API /generate] User selected model: ${model || 'default'}`)
-        
+
         // 如果使用可灵模型，调用可灵 API
         if (useKling) {
             console.log(`[API /generate] Using Kling model: ${model}`)
-            
+
             try {
                 // 判断是视频模型、AI Multi-Shot、Image Recognize 还是图片模型
                 // 可灵图片模型：kling-v1, kling-v1-5, kling-v2, kling-v2-new, kling-v2-1, kling-image-o1, kling-multi-image2image
@@ -143,7 +155,7 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 const isVideoModel = videoModels.includes(model)
                 const isAIMultiShot = model === 'kling-ai-multi-shot'
                 const isImageRecognize = model === 'kling-image-recognize'
-                
+
                 let endpoint = '/api/generate/kling'
                 if (isVideoModel) {
                     endpoint = '/api/generate/kling-video'
@@ -152,11 +164,11 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 } else if (isImageRecognize) {
                     endpoint = '/api/generate/kling-image-recognize'
                 }
-                
+
                 // 可灵模型：只传递用户原始提示词，不传递 Vision AI 分析结果
                 // 因为可灵本身支持图片输入，会自己理解图片内容
                 const klingPrompt = isVideoModel ? prompt : antiWatermarkPrompt
-                
+
                 const klingResponse = await fetch(`${request.nextUrl.origin}${endpoint}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -177,7 +189,7 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 }
 
                 const klingResult = await klingResponse.json()
-                
+
                 return NextResponse.json({
                     success: true,
                     imageUrl: klingResult.imageUrl || klingResult.videoUrl,
@@ -195,7 +207,7 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 })
             } catch (error: any) {
                 console.error(`[API /generate] Kling generation failed:`, error.message)
-                
+
                 return NextResponse.json({
                     success: false,
                     error: '可灵模型当前不可用',
@@ -210,8 +222,9 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 }, { status: 500 })
             }
         }
-        
-        console.log(`[API /generate] Generating image with ${modelType}`)
+
+        console.log(`[图片生成 API] ✅ 使用模型: ${modelType}`)
+        console.log('========================================')
 
         let result
         try {
@@ -221,23 +234,33 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 height: height || 1024,
                 quality: quality || 'hd'
             }
-            
-            // 如果是视频模型且有参考图片，传递图片
-            if ((modelType === ModelType.VOLCENGINE_DOUBAO_VIDEO || modelType === ModelType.VOLCENGINE_DOUBAO_3D) && finalImages && finalImages.length > 0) {
+
+            // 如果是视频模型或编辑模型且有参考图片，传递图片
+            if ((modelType === ModelType.VOLCENGINE_DOUBAO_VIDEO || modelType === ModelType.VOLCENGINE_DOUBAO_3D || modelType === ModelType.ALIBABA_QWEN_EDIT) && finalImages && finalImages.length > 0) {
                 options.referenceImages = finalImages
-                console.log(`[API /generate] Passing ${finalImages.length} reference images to ${modelType}`)
+                console.log(`[图片生成 API] 🔗 传递 ${finalImages.length} 张参考图片给 ${modelType}`)
             }
-            
+
+            console.log('[图片生成 API] 🚀 开始调用 ModelRouter.generate()')
+            const startTime = Date.now()
             result = await modelRouter.generate(antiWatermarkPrompt, modelType, options)
-            
-            console.log(`[API /generate] Generation complete`)
+            const processingTime = Date.now() - startTime
+
+            console.log(`[图片生成 API] ✅✅✅ 生成完成！耗时: ${processingTime}ms (${(processingTime / 1000).toFixed(1)}s)`)
+            console.log('[图片生成 API] 🖼️  结果URL:', result.imageUrl || result.videoUrl || result.modelUrl)
+            console.log('========================================')
         } catch (error: any) {
-            console.error(`[API /generate] Generation failed with ${modelType}:`, error.message)
-            
+            console.log('========================================')
+            console.error(`[图片生成 API] ❌❌❌ 生成失败`)
+            console.error(`[图片生成 API] 使用模型: ${modelType}`)
+            console.error(`[图片生成 API] 错误信息:`, error.message)
+            console.error(`[图片生成 API] 错误堆栈:`, error.stack)
+            console.log('========================================')
+
             // 提供详细的错误信息给用户
             let userMessage = ''
             let suggestion = ''
-            
+
             if (modelType === ModelType.NEWCOIN_GEMINI) {
                 userMessage = 'Gemini 3 Pro Image 模型当前不可用'
                 if (error.message.includes('fetch failed') || error.message.includes('network')) {
@@ -265,7 +288,7 @@ IMPORTANT: Generate an image that incorporates the style, colors, composition, a
                 userMessage = '所选模型当前不可用'
                 suggestion = '请尝试其他模型'
             }
-            
+
             return NextResponse.json({
                 success: false,
                 error: userMessage,
