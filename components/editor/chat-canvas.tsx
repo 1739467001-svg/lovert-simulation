@@ -2801,8 +2801,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 );
             })}
 
-            {/* Multi-Selection Toolbar */}
-            <ContextToolbarMulti />
+            {/* Multi-Selection Toolbar (Duplicate - Removed) */}
+            {/* <ContextToolbarMulti /> */}
 
             {/* Minimap Navigator */}
             <Minimap />
