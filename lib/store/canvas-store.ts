@@ -132,9 +132,7 @@ interface CanvasState {
     isTextEditing: boolean
     isGenerativeFilling: boolean
     isQuickEditing: boolean
-    isExploding: boolean
-    explodingOriginalId: string | null // ID of the original layer being exploded
-    explodedLayerIds: string[] // IDs of the new layers created
+
 
     // Marking Tool
     markers: Marker[]
@@ -181,8 +179,7 @@ interface CanvasState {
     upscaleLayer: (id: string, scale: 2 | 4) => Promise<void>
     eraseArea: (id: string, maskData: string, prompt?: string) => Promise<void>
     extendLayer: (id: string, direction: 'up' | 'down' | 'left' | 'right' | 'all', ratio?: number, prompt?: string) => Promise<void>
-    confirmExplode: () => void
-    cancelExplode: () => void
+
     // Merge Layers
     isMerging: boolean
     mergeLayers: (ids: string[]) => void
@@ -196,6 +193,7 @@ interface CanvasState {
     // Group Layers
     groupLayers: (ids: string[]) => void
     ungroupLayers: (groupId: string) => void
+    autoLayout: (ids: string[]) => void
 
     // Mockup Interaction
     mockupState: 'idle' | 'selected' | 'mockup_mode' | 'dragging' | 'processing' | 'adjusted' | 'preview' | 'applied' | 'ready'
@@ -256,9 +254,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     isTextEditing: false,
     isGenerativeFilling: false,
     isQuickEditing: false,
-    isExploding: false,
-    explodingOriginalId: null,
-    explodedLayerIds: [],
+
     isMerging: false,
 
     // Group Actions Implementation
@@ -1000,7 +996,8 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
             })
 
             const data = await response.json()
-            console.log('[explodeLayer] API response:', JSON.stringify(data, null, 2))
+            console.log('[explodeLayer] ========== API RESPONSE DEBUG ==========')
+            console.log('[explodeLayer] Full API response:', JSON.stringify(data, null, 2))
 
             if (data.success && data.layers && Array.isArray(data.layers)) {
                 // Create new layers from the exploded result
@@ -1009,25 +1006,56 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                 const imageLayers = data.layers.filter((l: any) => l.url && l.type !== 'text')
                 const textLayers = data.layers.filter((l: any) => l.type === 'text' && l.text)
 
-                console.log('[explodeLayer] Image layers:', imageLayers.length)
-                console.log('[explodeLayer] Text layers:', textLayers.length)
+                console.log('[explodeLayer] Image layers count:', imageLayers.length)
+                console.log('[explodeLayer] Image layers detail:', JSON.stringify(imageLayers, null, 2))
+                console.log('[explodeLayer] Text layers count:', textLayers.length)
+                console.log('[explodeLayer] Text layers detail:', JSON.stringify(textLayers, null, 2))
+                console.log('[explodeLayer] Original layer dimensions:', {
+                    x: layer.x,
+                    y: layer.y,
+                    width: layer.width,
+                    height: layer.height
+                })
 
-                // Postion new layers exactly where the original was (In-Place Replacement)
-                const baseX = layer.x
+                // Position new layers to the RIGHT of the original image (Lovart.ai style)
+                // This creates a side-by-side comparison: original on left, exploded layers on right
+                const spacing = 50 // Gap between original and exploded layers
+                const baseX = layer.x + (layer.width || 0) + spacing
                 const baseY = layer.y
 
                 // Calculate scale ratio first (needed for both text-images and fallback text)
                 // We need to know the natural size of the original image to map OCR coordinates (natural pixels) to Canvas coordinates
                 let scaleX = 1
                 let scaleY = 1
+                let naturalWidth = 0
+                let naturalHeight = 0
+
                 if (layer.src) {
                     try {
                         const img = new globalThis.Image()
                         img.src = layer.src
                         await new Promise((resolve) => { img.onload = resolve; img.onerror = resolve })
                         if (img.naturalWidth && img.naturalHeight) {
+                            naturalWidth = img.naturalWidth
+                            naturalHeight = img.naturalHeight
                             scaleX = (layer.width || img.naturalWidth) / img.naturalWidth
                             scaleY = (layer.height || img.naturalHeight) / img.naturalHeight
+
+                            console.log('[explodeLayer] ========== IMAGE SCALE DEBUG ==========')
+                            console.log('[explodeLayer] Original layer on canvas:', {
+                                x: layer.x,
+                                y: layer.y,
+                                width: layer.width,
+                                height: layer.height
+                            })
+                            console.log('[explodeLayer] Image natural size:', {
+                                naturalWidth,
+                                naturalHeight
+                            })
+                            console.log('[explodeLayer] Calculated scale:', {
+                                scaleX,
+                                scaleY
+                            })
                         }
                     } catch (e) {
                         console.warn('Failed to load image for scale calc', e)
@@ -1044,12 +1072,22 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     let lw = layer.width
                     let lh = layer.height
 
-                    // Smart Text Image Logic: Use specific coordinates from cropping
+                    // Smart Text Image Logic: API returns ABSOLUTE coordinates (relative to original image)
+                    // We need to map them to Canvas coordinates
                     if (layerInfo.subtype === 'text-image') {
+                        // API coordinates are in natural image pixels
+                        // Convert to canvas coordinates by scaling
                         lx = baseX + (layerInfo.x || 0) * scaleX
                         ly = baseY + (layerInfo.y || 0) * scaleY
                         lw = (layerInfo.width || 100) * scaleX
                         lh = (layerInfo.height || 100) * scaleY
+
+                        console.log(`[explodeLayer] Text-image layer ${index}:`, {
+                            apiCoords: { x: layerInfo.x, y: layerInfo.y, w: layerInfo.width, h: layerInfo.height },
+                            canvasCoords: { x: lx, y: ly, w: lw, h: lh },
+                            scale: { scaleX, scaleY },
+                            base: { baseX, baseY }
+                        })
                     }
 
                     newLayers.push({
@@ -1079,32 +1117,18 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                     // textInfo.x/y/width/height are in natural image pixels
                     const scaleFactor = scaleX // Use scaleX as primary scale factor (assuming uniform scaling largely)
 
-                    // Logic to correct Rotation and Dimensions
-                    // If OCR reports 90/-90 deg, it means the bounding box is rotated.
-                    // But if the Text Content is horizontal (e.g. English word), we often want Rotation 0.
-                    let finalRotation = textInfo.rotation || 0
-                    let visualW = textInfo.width
-                    let visualH = textInfo.height
-
-                    // If angle is vertical (near 90), swap W/H to get Visual Dimensions
-                    if (Math.abs(Math.abs(finalRotation) - 90) < 10) {
-                        visualW = textInfo.height
-                        visualH = textInfo.width
-
-                        // Heuristic: If Text is English/Horizontal-ish and Visual Box is Wide
-                        // Then Force Rotation 0 (The text runs horizontally)
-                        // This fixes "Coffee" appearing vertical.
-                        if (visualW > visualH * 1.5 && textInfo.text.length > 1) {
-                            finalRotation = 0
-                        }
-                    }
+                    // Use API-provided values directly without modification
+                    const finalRotation = textInfo.rotation || 0
+                    const visualW = textInfo.width || 100
+                    const visualH = textInfo.height || 100
 
                     const tx = (textInfo.x || 0) * scaleX
                     const ty = (textInfo.y || 0) * scaleY
 
-                    // Estimate Font Size from Visual Height
-                    // Standard Line Height is roughly 1.0 - 1.2 x FontSize. 
-                    const tFontSize = visualH * scaleY * 0.85
+                    // Use API-provided fontSize if available, otherwise estimate from height
+                    const tFontSize = textInfo.fontSize
+                        ? textInfo.fontSize * scaleY
+                        : visualH * scaleY * 0.85
 
                     // Validate Color
                     let finalFill = textInfo.fill
@@ -1112,20 +1136,26 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                         finalFill = '#333333'
                     }
 
+                    console.log('[explodeLayer] Creating text layer:', {
+                        text: textInfo.text,
+                        x: baseX + tx,
+                        y: baseY + ty,
+                        width: visualW * scaleX,
+                        height: visualH * scaleY,
+                        fontSize: tFontSize,
+                        rotation: finalRotation,
+                        fill: finalFill
+                    })
+
                     newLayers.push({
                         id: uuidv4(),
                         type: 'text' as const,
                         x: baseX + tx,
                         y: baseY + ty,
-                        // If we force Rotation 0 on a previously 90-deg box, we need to adjust X/Y?
-                        // No, X/Y is usually Top-Left of the unrotated rect.
-                        // But if we change rotation, we might visual shift.
-                        // For now we accept standard position.
-
                         width: visualW * scaleX, // Set width for wrapping/bounding
                         text: textInfo.text || '',
                         fontSize: Math.max(12, tFontSize), // Min size
-                        fontFamily: 'Source Han Sans CN',
+                        fontFamily: textInfo.fontFamily || 'Source Han Sans CN',
                         fill: finalFill,
                         visible: true,
                         locked: false,
@@ -1148,21 +1178,20 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                 }
 
                 set((state) => {
-                    // Find index of the original layer to replace
-                    // Note: 'id' is the original layer ID
+                    // Find index of the original layer
                     const originalIndex = state.layers.findIndex(l => l.id === id)
 
-                    // Filter out duplicate (loading) layer
+                    // Filter out duplicate (loading) layer, but KEEP the original
                     const layersWithoutDuplicate = state.layers.filter(l => l.id !== duplicateId)
 
-                    // If original found, replace it. Otherwise append.
+                    // Insert new layers right after the original (side-by-side display)
                     let finalLayers = [...layersWithoutDuplicate]
 
                     if (originalIndex !== -1) {
-                        // Hide original layer (instead of removing) and insert new layers
+                        // Keep original layer and insert new layers after it
                         finalLayers = state.layers.flatMap(l => {
                             if (l.id === duplicateId) return [] // Remove duplicate
-                            if (l.id === id) return [{ ...l, visible: false }, ...newLayers] // Hide original, add new layers
+                            if (l.id === id) return [l, ...newLayers] // Keep original, add new layers after it
                             return [l]
                         })
                     } else {
@@ -1172,10 +1201,8 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
 
                     return {
                         layers: finalLayers,
-                        selectedIds: newLayers.map((l: any) => l.id),
-                        isExploding: true,
-                        explodingOriginalId: id,
-                        explodedLayerIds: newLayers.map(l => l.id)
+                        selectedIds: newLayers.map((l: any) => l.id)
+                        // No isExploding state - direct confirmation
                     }
                 })
             } else {
@@ -1326,32 +1353,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         }
     },
 
-    confirmExplode: () => {
-        // 确认分解：保持分解后的图层，移除原始图层，退出编辑模式
-        const { explodingOriginalId } = get()
 
-        set((state) => ({
-            layers: state.layers.filter(l => l.id !== explodingOriginalId),
-            isExploding: false,
-            explodingOriginalId: null,
-            explodedLayerIds: []
-        }))
-    },
-
-    cancelExplode: () => {
-        // 取消分解：删除分解后的图层，恢复原始图层的可见性
-        const { explodingOriginalId, explodedLayerIds } = get()
-
-        set((state) => ({
-            layers: state.layers
-                .filter(l => !explodedLayerIds.includes(l.id)) // 删除分解后的图层
-                .map(l => l.id === explodingOriginalId ? { ...l, visible: true } : l), // 恢复原始图层
-            selectedIds: explodingOriginalId ? [explodingOriginalId] : [],
-            isExploding: false,
-            explodingOriginalId: null,
-            explodedLayerIds: []
-        }))
-    },
 
     // Group Layers
     groupLayers: (ids: string[]) => {
@@ -1403,6 +1405,40 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
                 .filter(l => l.id !== groupId)
                 .map(l => l.parentId === groupId ? { ...l, parentId: undefined } : l),
             selectedIds: group.children || []
+        }))
+    },
+
+    autoLayout: (ids: string[]) => {
+        const { layers } = get()
+        const selectedLayers = layers.filter(l => ids.includes(l.id))
+
+        if (selectedLayers.length < 2) return
+
+        // Sort by y coordinate
+        selectedLayers.sort((a, b) => a.y - b.y)
+
+        // Calculate spacing
+        const gap = 20
+
+        // Find the leftmost x coordinate
+        const minX = Math.min(...selectedLayers.map(l => l.x))
+
+        // Reposition layers
+        let currentY = selectedLayers[0].y
+        const updates: Record<string, Partial<CanvasLayer>> = {}
+
+        selectedLayers.forEach(layer => {
+            updates[layer.id] = {
+                x: minX, // Align to left
+                y: currentY
+            }
+            currentY += (layer.height || 0) + gap
+        })
+
+        set(state => ({
+            layers: state.layers.map(l =>
+                updates[l.id] ? { ...l, ...updates[l.id] } : l
+            )
         }))
     },
 

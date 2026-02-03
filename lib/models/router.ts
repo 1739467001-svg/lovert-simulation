@@ -43,10 +43,11 @@ export class ModelRouter {
             providerName: 'Aliyun DashScope (Qwen)'
         }))
 
-        // Volcengine
         if (process.env.ARK_API_KEY) {
             this.providers.set('volcengine', new VolcengineProvider())
         }
+
+        console.log('[ModelRouter] Initialized providers:', Array.from(this.providers.keys()))
     }
 
     async generate(

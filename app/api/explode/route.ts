@@ -11,7 +11,19 @@ export async function POST(request: NextRequest) {
         const router = (await import('@/lib/models/router')).modelRouter;
         let result;
 
-        // 优先使用火山引擎
+        // 优先使用 Replicate (Qwen-Image-Layered)
+        const replicateProvider = (router as any).providers.get('replicate');
+        if (replicateProvider && typeof replicateProvider.explodeImage === 'function') {
+            try {
+                console.log('[API /explode] Using Replicate (Qwen-Image-Layered) for image explosion');
+                result = await replicateProvider.explodeImage(imageUrl);
+                return NextResponse.json(result);
+            } catch (replicateError: any) {
+                console.warn('[API /explode] Replicate failed, falling back to Volcengine:', replicateError.message);
+            }
+        }
+
+        // 降级到火山引擎
         const volcengineProvider = (router as any).providers.get('volcengine');
         if (volcengineProvider && typeof volcengineProvider.explodeImage === 'function') {
             try {

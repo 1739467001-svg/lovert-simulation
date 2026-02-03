@@ -1,5 +1,6 @@
 import { ModelProvider, GenerationOptions, GenerationResult } from './types'
 import crypto from 'crypto'
+import { createCanvas, loadImage } from 'canvas'
 
 export class VolcengineProvider implements ModelProvider {
     name = 'Volcano Engine'
@@ -29,7 +30,7 @@ export class VolcengineProvider implements ModelProvider {
             .sort()
             .map(key => `${key.toLowerCase()}:${headers[key].trim()}`)
             .join('\n')
-        
+
         const signedHeaders = Object.keys(headers)
             .sort()
             .map(key => key.toLowerCase())
@@ -51,7 +52,7 @@ export class VolcengineProvider implements ModelProvider {
         const hashedCanonicalRequest = crypto.createHash('sha256').update(canonicalRequest).digest('hex')
         const shortDate = timestamp.split('T')[0]
         const credentialScope = `${shortDate}/cn-north-1/cv/request`
-        
+
         const stringToSign = [
             'HMAC-SHA256',
             timestamp,
@@ -266,7 +267,7 @@ export class VolcengineProvider implements ModelProvider {
         try {
             // 构建查询参数
             const queryParams = new URLSearchParams()
-            
+
             if (params.pageNum) {
                 queryParams.append('page_num', params.pageNum.toString())
             }
@@ -290,7 +291,7 @@ export class VolcengineProvider implements ModelProvider {
 
             const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
             const url = `${baseUrl}/contents/generations/tasks?${queryParams.toString()}`
-            
+
             console.log('[VolcengineProvider] Listing video tasks:', url)
 
             const response = await fetch(url, {
@@ -508,7 +509,7 @@ export class VolcengineProvider implements ModelProvider {
             // 构建文本参数
             // 默认参数：中等面数（100000面）+ glb 格式
             let textParams = prompt || '--subdivisionlevel medium --fileformat glb'
-            
+
             // 如果用户没有指定参数，使用默认值
             if (!textParams.includes('--subdivisionlevel')) {
                 textParams += ' --subdivisionlevel medium'
@@ -594,7 +595,7 @@ export class VolcengineProvider implements ModelProvider {
         // 3D 生成耗时较长（5-15分钟），增加轮询次数
         // 180次 × 10秒 = 1800秒 = 30分钟
         const pollInterval = 10000 // 10秒
-        
+
         for (let i = 0; i < maxAttempts; i++) {
             await new Promise(resolve => setTimeout(resolve, pollInterval))
 
@@ -625,13 +626,13 @@ export class VolcengineProvider implements ModelProvider {
                 if (status === 'succeeded') {
                     // 检查 3D 模型 URL（根据文档，应该在 content.video_url 字段）
                     let modelUrl = result.content?.video_url
-                    
+
                     // 尝试其他可能的字段
                     if (!modelUrl) {
-                        modelUrl = result.content?.binary_data_url || 
-                                  result.content?.[0]?.binary_data_url ||
-                                  result.model_url ||
-                                  result.url
+                        modelUrl = result.content?.binary_data_url ||
+                            result.content?.[0]?.binary_data_url ||
+                            result.model_url ||
+                            result.url
                     }
 
                     if (!modelUrl) {
@@ -681,7 +682,7 @@ export class VolcengineProvider implements ModelProvider {
         // Doubao Seedance 视频生成通常需要 5-10 分钟
         // 增加轮询次数到 200 次，每次 5 秒，总共最多等待 16.6 分钟
         const pollInterval = 5000 // 5秒间隔
-        
+
         for (let i = 0; i < maxAttempts; i++) {
             await new Promise(resolve => setTimeout(resolve, pollInterval))
 
@@ -815,17 +816,48 @@ export class VolcengineProvider implements ModelProvider {
                 })
             }
 
-            // Step 2: OCR 提取文字（可选，如果失败不影响主流程）
+            // Step 2: OCR 提取文字并进行抠图处理
             try {
                 console.log('[VolcengineProvider] Extracting text with OCR...')
-                const textLayers = await this.extractTextOCR(imageUrl)
-                if (textLayers.length > 0) {
-                    layers.push(...textLayers)
-                    console.log(`[VolcengineProvider] Added ${textLayers.length} text layers`)
+                const textData = await this.extractTextOCR(imageUrl)
+                if (textData.length > 0) {
+                    // Process text into Smart Image Layers (Cropped & Segmented)
+                    console.log('[VolcengineProvider] Processing text layers into smart images...')
+                    const processedTextLayers = await this.processTextLayers(imageUrl, textData)
+                    layers.push(...processedTextLayers)
+                    console.log(`[VolcengineProvider] Added ${processedTextLayers.length} text layers`)
                 }
             } catch (ocrError: any) {
                 console.warn('[VolcengineProvider] OCR extraction failed (non-critical):', ocrError.message)
                 // OCR 失败不影响主流程，继续返回分割结果
+            }
+
+            // Step 3: Clean Background (Remove extracted text regions)
+            if (layers.length > 1) { // If we have more than just background
+                const rectsToRemove: any[] = []
+
+                layers.forEach(l => {
+                    // Collect text-image regions
+                    if (l.subtype === 'text-image' && typeof l.x === 'number' && typeof l.width === 'number') {
+                        rectsToRemove.push({ x: l.x, y: l.y, width: l.width, height: l.height })
+                    }
+                })
+
+                if (rectsToRemove.length > 0) {
+                    console.log(`[VolcengineProvider] Cleaning background: removing ${rectsToRemove.length} regions...`)
+                    try {
+                        const cleanBgUrl = await this.cleanBackground(imageUrl, rectsToRemove)
+
+                        // Update background layer
+                        const bgLayer = layers.find(l => l.type === 'background')
+                        if (bgLayer) {
+                            bgLayer.url = cleanBgUrl
+                            console.log('[VolcengineProvider] Background cleaned and updated.')
+                        }
+                    } catch (bgError: any) {
+                        console.warn('[VolcengineProvider] Background cleaning failed:', bgError.message)
+                    }
+                }
             }
 
             return {
@@ -838,6 +870,175 @@ export class VolcengineProvider implements ModelProvider {
         }
     }
 
+    // Process text layers with segmentation
+    private async processTextLayers(imageUrl: string, textLayers: any[]): Promise<any[]> {
+        const results: any[] = []
+
+        console.log(`[VolcengineProvider] Processing ${textLayers.length} text layers into smart images...`)
+
+        for (const item of textLayers) {
+            try {
+                // Calculate area to check size
+                const totalPixels = item.width * item.height
+
+                // Allow smaller text, rely on padding to reach 128x128
+                // Skip only if extremely small (e.g. noise < 100px)
+                if (totalPixels < 100) {
+                    console.warn(`[VolcengineProvider] Text too small (${Math.round(item.width)}×${Math.round(item.height)}), skipping`)
+                    results.push(item)
+                    continue
+                }
+
+                console.log(`[VolcengineProvider] Processing text: "${item.text.slice(0, 20)}..." (${Math.round(item.width)}×${Math.round(item.height)})`)
+
+                // Generate crop URL with padding to ensure minimum size 128x128 (16384 px)
+                // paddingScale = sqrt(TargetArea / CurrentArea)
+                const targetArea = 20000 // Aim slightly higher than 128x128
+                const paddingScale = Math.max(1.5, Math.sqrt(targetArea / totalPixels))
+
+                const cropUrl = this.generateCropUrl(imageUrl, item.rect, paddingScale)
+                console.log(`[VolcengineProvider] Crop URL (padding ${paddingScale.toFixed(2)}):`, cropUrl)
+
+                // Add a small delay
+                if (results.length > 0) {
+                    await new Promise(resolve => setTimeout(resolve, 800))
+                }
+
+                // Use entity_seg API
+                const segResult = await this.entitySegmentation(cropUrl, {
+                    return_format: 1, // Return entity layers
+                    max_entity: 1,
+                    refine_mask: 1
+                })
+
+                // Handle both image_urls and binary_data_base64
+                let finalUrl: string | undefined = undefined
+
+                if (segResult.image_urls && segResult.image_urls.length > 0) {
+                    finalUrl = segResult.image_urls[0]
+                } else if (segResult.binary_data_base64 && segResult.binary_data_base64.length > 0) {
+                    // Convert base64 to data URL
+                    finalUrl = `data:image/png;base64,${segResult.binary_data_base64[0]}`
+                }
+
+                if (finalUrl) {
+                    console.log(`[VolcengineProvider] ✅ Segmentation successful for "${item.text.slice(0, 10)}..."`)
+
+                    results.push({
+                        name: `text_img_${item.name}`,
+                        type: 'image',
+                        subtype: 'text-image',
+                        url: finalUrl,
+                        x: item.x, // We use original coordinates; Frontend places them correctly relative to original image
+                        y: item.y,
+                        width: item.width,
+                        height: item.height,
+                        editable: true,
+                        ocrText: item.text,
+                        ocrRotation: item.rotation,
+                        ocrStyle: item.style || 'body'
+                    })
+                } else {
+                    console.warn(`[VolcengineProvider] ❌ Segmentation returned no images for "${item.text}"`)
+                    results.push(item)
+                }
+
+            } catch (e: any) {
+                console.warn(`[VolcengineProvider] ❌ Failed to segment text "${item.text}"`, e.message)
+                results.push(item)
+            }
+        }
+
+        console.log(`[VolcengineProvider] Processed ${results.length} layers (${results.filter(r => r.subtype === 'text-image').length} images, ${results.filter(r => r.type === 'text').length} text)`)
+        return results
+    }
+
+
+
+    // Clean background by removing regions using inpainting
+    private async cleanBackground(imageUrl: string, rects: { x: number, y: number, width: number, height: number }[]): Promise<string> {
+        console.log(`[VolcengineProvider] cleanBackground: removing ${rects.length} regions...`)
+        try {
+            // Load image to get dimensions
+            const image = await loadImage(imageUrl)
+            const width = image.width
+            const height = image.height
+
+            // Create mask canvas
+            const canvas = createCanvas(width, height)
+            const ctx = canvas.getContext('2d')
+
+            // Fill black (keep)
+            ctx.fillStyle = '#000000'
+            ctx.fillRect(0, 0, width, height)
+
+            // Draw white rects (remove)
+            ctx.fillStyle = '#FFFFFF'
+
+            // Add slight dilation to cover edges
+            const dilation = 5
+
+            rects.forEach(r => {
+                ctx.fillRect(
+                    Math.max(0, r.x - dilation),
+                    Math.max(0, r.y - dilation),
+                    Math.min(width, r.width + dilation * 2),
+                    Math.min(height, r.height + dilation * 2)
+                )
+            })
+
+            // Convert to base64 (remove 'data:image/png;base64,' prefix for raw buffer if needed, 
+            // but inpaint method handles data url or raw base64. 
+            // Here canvas.toDataURL() returns full data url.
+            const maskDataUrl = canvas.toDataURL()
+
+            console.log('[VolcengineProvider] Mask generated, calling inpaint...')
+
+            // Call inpaint
+            return await this.inpaint(imageUrl, maskDataUrl, 'clean background')
+
+        } catch (error: any) {
+            console.error('[VolcengineProvider] cleanBackground error:', error)
+            throw error
+        }
+    }
+
+    // Generate crop URL for text region (similar to Alibaba implementation)
+    private generateCropUrl(imageUrl: string, rect: number[][], paddingScale: number = 1.5): string {
+        // Calculate AABB (Axis-Aligned Bounding Box)
+        const xs = rect.map(p => p[0])
+        const ys = rect.map(p => p[1])
+        const minX = Math.min(...xs)
+        const minY = Math.min(...ys)
+        const maxX = Math.max(...xs)
+        const maxY = Math.max(...ys)
+        const width = maxX - minX
+        const height = maxY - minY
+
+        // Add padding
+        const paddedWidth = width * paddingScale
+        const paddedHeight = height * paddingScale
+        const centerX = (minX + maxX) / 2
+        const centerY = (minY + maxY) / 2
+        const paddedMinX = Math.max(0, Math.round(centerX - paddedWidth / 2))
+        const paddedMinY = Math.max(0, Math.round(centerY - paddedHeight / 2))
+        const paddedW = Math.round(paddedWidth)
+        const paddedH = Math.round(paddedHeight)
+
+        // Generate OSS crop URL (assuming imageUrl is from OSS)
+        if (imageUrl.includes('aliyuncs.com') || imageUrl.includes('oss-')) {
+            return `${imageUrl}?x-oss-process=image/crop,x_${paddedMinX},y_${paddedMinY},w_${paddedW},h_${paddedH}`
+        } else if (imageUrl.includes('volcengineapi.com') || imageUrl.includes('volces.com')) {
+            // Volcengine TOS crop format
+            return `${imageUrl}?x-tos-process=image/crop,x_${paddedMinX},y_${paddedMinY},w_${paddedW},h_${paddedH}`
+        } else {
+            // Fallback: return original URL (segmentation will work on full image)
+            console.warn('[VolcengineProvider] Cannot generate crop URL for non-OSS/TOS image, using full image')
+            return imageUrl
+        }
+    }
+
+
     // 智能分割核心 API
     private async entitySegmentation(imageUrl: string, options: {
         return_format?: number
@@ -848,7 +1049,7 @@ export class VolcengineProvider implements ModelProvider {
         if (this.accessKeyId && this.secretAccessKey) {
             return this.entitySegmentationWithSignature(imageUrl, options)
         }
-        
+
         // 降级到 Bearer Token
         if (!this.visualApiKey) {
             throw new Error('Volcengine Visual API Key or Access Key not configured')
@@ -864,7 +1065,7 @@ export class VolcengineProvider implements ModelProvider {
         console.log('[VolcengineProvider] Image URL:', imageUrl)
 
         const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
-        
+
         const requestBody = {
             image_urls: [imageUrl],
             req_key: 'entity_seg',
@@ -920,12 +1121,12 @@ export class VolcengineProvider implements ModelProvider {
         } = options
 
         console.log('[VolcengineProvider] Calling entity_seg API with Signature Auth')
-        console.log('[VolcengineProvider] Image URL:', imageUrl)
+        // console.log('[VolcengineProvider] Image URL:', imageUrl)
 
         const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
         const path = '/'
         const query = 'Action=CVProcess&Version=2022-08-31'
-        
+
         const requestBody = {
             image_urls: [imageUrl],
             req_key: 'entity_seg',
@@ -937,7 +1138,7 @@ export class VolcengineProvider implements ModelProvider {
 
         const body = JSON.stringify(requestBody)
         const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
-        
+
         const headers: Record<string, string> = {
             'Content-Type': 'application/json',
             'Host': 'visual.volcengineapi.com',
@@ -947,8 +1148,8 @@ export class VolcengineProvider implements ModelProvider {
         const authorization = this.buildAuthorizationHeader('POST', path, query, headers, body, timestamp)
         headers['Authorization'] = authorization
 
-        console.log('[VolcengineProvider] Request headers:', headers)
-        console.log('[VolcengineProvider] Request body:', JSON.stringify(requestBody, null, 2))
+        // console.log('[VolcengineProvider] Request headers:', headers)
+        // console.log('[VolcengineProvider] Request body:', JSON.stringify(requestBody, null, 2))
 
         const response = await fetch(`${baseUrl}?${query}`, {
             method: 'POST',
@@ -968,18 +1169,17 @@ export class VolcengineProvider implements ModelProvider {
         }
 
         const result = await response.json()
-        console.log('[VolcengineProvider] entity_seg response:', JSON.stringify(result, null, 2))
+        // console.log('[VolcengineProvider] entity_seg response:', JSON.stringify(result, null, 2))
 
         // 检查返回状态
         if (result.code !== 10000 && result.status !== 10000) {
             throw new Error(`API returned error: ${result.message || 'Unknown error'}`)
         }
-
         return result.data || result
     }
 
     // Inpainting - 擦除功能（使用 i2i_inpainting）
-    async inpaint(imageUrl: string, maskData: string, prompt: string = ''): Promise<string> {
+    async inpaint(imageUrl: string, maskData: string, prompt: string = 'clean background, remove text, high resolution, seamless texture'): Promise<string> {
         console.log('[VolcengineProvider] Using i2i_inpainting for image inpainting')
 
         // 优先使用签名鉴权
@@ -1020,10 +1220,11 @@ export class VolcengineProvider implements ModelProvider {
             }
 
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
-            
+
             const requestBody = {
                 req_key: 'i2i_inpainting',
                 binary_data_base64: [imageBase64, maskBase64],
+                prompt: prompt || 'background', // 关键修改：添加 prompt 参数
                 return_url: true,
                 steps: 30,
                 strength: 0.8,
@@ -1082,7 +1283,6 @@ export class VolcengineProvider implements ModelProvider {
             throw new Error(`Volcengine inpainting failed: ${error.message}`)
         }
     }
-
     // 使用签名鉴权的擦除功能
     private async inpaintWithSignature(imageUrl: string, maskData: string, prompt: string = ''): Promise<string> {
         console.log('[VolcengineProvider] Calling i2i_inpainting API with Signature Auth')
@@ -1111,7 +1311,7 @@ export class VolcengineProvider implements ModelProvider {
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
             const path = '/'
             const query = 'Action=CVProcess&Version=2022-08-31'
-            
+
             const requestBody = {
                 req_key: 'i2i_inpainting',
                 binary_data_base64: [imageBase64, maskBase64],
@@ -1125,7 +1325,7 @@ export class VolcengineProvider implements ModelProvider {
 
             const body = JSON.stringify(requestBody)
             const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
-            
+
             const headers: Record<string, string> = {
                 'Content-Type': 'application/json',
                 'Host': 'visual.volcengineapi.com',
@@ -1232,7 +1432,7 @@ export class VolcengineProvider implements ModelProvider {
             }
 
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
-            
+
             const formData = new URLSearchParams({
                 image_base64: imageBase64,
                 mode: 'default',
@@ -1283,8 +1483,27 @@ export class VolcengineProvider implements ModelProvider {
 
             if (imageUrl.startsWith('data:')) {
                 imageBase64 = imageUrl.split(',')[1]
-            } else {
-                const imageResponse = await fetch(imageUrl)
+                // 如果是 URL，需要下载并转换为 base64
+                let imageResponse = null
+                let retries = 3
+                while (retries > 0) {
+                    try {
+                        const controller = new AbortController()
+                        const timeoutId = setTimeout(() => controller.abort(), 20000) // Increase timeout to 20s
+                        imageResponse = await fetch(imageUrl, { signal: controller.signal })
+                        clearTimeout(timeoutId)
+                        if (imageResponse.ok) break
+                    } catch (e) {
+                        console.warn(`[VolcengineProvider] Image fetch failed, retrying (${retries} left)...`, e)
+                    }
+                    retries--
+                    if (retries > 0) await new Promise(r => setTimeout(r, 1000))
+                }
+
+                if (!imageResponse || !imageResponse.ok) {
+                    throw new Error(`Failed to fetch image from URL: ${imageUrl}`)
+                }
+
                 const imageBuffer = await imageResponse.arrayBuffer()
                 imageBase64 = Buffer.from(imageBuffer).toString('base64')
             }
@@ -1292,7 +1511,7 @@ export class VolcengineProvider implements ModelProvider {
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
             const path = '/'
             const query = 'Action=MultiLanguageOCR&Version=2022-08-31'
-            
+
             const formData = new URLSearchParams({
                 image_base64: imageBase64,
                 mode: 'default',
@@ -1301,7 +1520,7 @@ export class VolcengineProvider implements ModelProvider {
 
             const body = formData.toString()
             const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
-            
+
             const headers: Record<string, string> = {
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'Host': 'visual.volcengineapi.com',
@@ -1416,7 +1635,7 @@ export class VolcengineProvider implements ModelProvider {
             const resolutionBoundary = scale >= 4 ? '360p' : '720p'
 
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
-            
+
             const requestBody: any = {
                 req_key: 'lens_lqir',
                 binary_data_base64: [imageBase64],
@@ -1459,15 +1678,15 @@ export class VolcengineProvider implements ModelProvider {
             }
 
             let resultUrl = result.data?.image_urls?.[0]
-            
+
             if (resultUrl) {
                 console.log('[VolcengineProvider] Upscale success (2x):', resultUrl)
-                
+
                 if (scale >= 4) {
                     console.log('[VolcengineProvider] Applying second upscale for 4x...')
                     return await this.upscaleImage(resultUrl, 2)
                 }
-                
+
                 return resultUrl
             }
 
@@ -1505,7 +1724,7 @@ export class VolcengineProvider implements ModelProvider {
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
             const path = '/'
             const query = 'Action=CVProcess&Version=2022-08-31'
-            
+
             const requestBody = {
                 req_key: 'lens_lqir',
                 binary_data_base64: [imageBase64],
@@ -1522,7 +1741,7 @@ export class VolcengineProvider implements ModelProvider {
 
             const body = JSON.stringify(requestBody)
             const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
-            
+
             const headers: Record<string, string> = {
                 'Content-Type': 'application/json',
                 'Host': 'visual.volcengineapi.com',
@@ -1560,15 +1779,15 @@ export class VolcengineProvider implements ModelProvider {
             }
 
             let resultUrl = result.data?.image_urls?.[0]
-            
+
             if (resultUrl) {
                 console.log('[VolcengineProvider] Upscale success (2x):', resultUrl)
-                
+
                 if (scale >= 4) {
                     console.log('[VolcengineProvider] Applying second upscale for 4x...')
                     return await this.upscaleImage(resultUrl, 2)
                 }
-                
+
                 return resultUrl
             }
 

@@ -59,4 +59,64 @@ export class ReplicateProvider implements ModelProvider {
             throw new Error(`Replicate generation failed: ${error.message}`)
         }
     }
+
+    async explodeImage(imageUrl: string): Promise<{ success: boolean; layers: any[] }> {
+        console.log('[ReplicateProvider] Exploding image using Qwen-Image-Layered')
+        const startTime = Date.now()
+
+        if (!this.apiToken) {
+            throw new Error('Replicate API token not configured')
+        }
+
+        try {
+            const Replicate = (await import('replicate')).default
+            const replicate = new Replicate({ auth: this.apiToken })
+
+            // Model: qwen/qwen-image-layered
+            // https://replicate.com/qwen/qwen-image-layered
+            // Note: Version is hidden, so we use the model owner/name format directly.
+            // Explicitly cast to any because type definition might expect a version hash.
+            const output = await replicate.run(
+                "qwen/qwen-image-layered" as any,
+                {
+                    input: {
+                        image: imageUrl
+                    }
+                }
+            ) as any
+
+            // Output is typically an array of image URLs (layers)
+            // [layer1_url, layer2_url, ...]
+            console.log('[ReplicateProvider] Qwen-Image-Layered output type:', typeof output)
+            console.log('[ReplicateProvider] Qwen-Image-Layered output isArray:', Array.isArray(output))
+            console.log('[ReplicateProvider] Qwen-Image-Layered output raw:', JSON.stringify(output, null, 2))
+
+            if (!Array.isArray(output) || output.length === 0) {
+                throw new Error('Invalid output from Qwen-Image-Layered')
+            }
+
+            const layers = output.map((layerUrl: any, index: number) => ({
+                name: `Layer ${index + 1}`,
+                url: String(layerUrl),
+                type: index === 0 ? 'background' : 'subject', // First layer is usually bg? No, actually Qwen usually separates BG and subjects. Let's assume generic type.
+                // Actually, Qwen output might just be layers. Let's inspect usually.
+                // Typically strictly layered. Let's just treat them all as layers.
+                // But app expects 'background' vs 'subject' for some logic?
+                // Let's stick to generic keys for now, but index 0 as 'background' is a safe fallback for stacking order.
+                editable: true,
+                index: index
+            }))
+
+            console.log(`[ReplicateProvider] Generated ${layers.length} layers in ${(Date.now() - startTime) / 1000}s`)
+
+            return {
+                success: true,
+                layers: layers
+            }
+
+        } catch (error: any) {
+            console.error('[ReplicateProvider] Explode error:', error)
+            throw new Error(`Replicate explode failed: ${error.message}`)
+        }
+    }
 }

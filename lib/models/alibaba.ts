@@ -313,6 +313,46 @@ export class AlibabaProvider implements ModelProvider {
         });
     }
 
+    // Segment common image using Alibaba Vision Intelligence Platform API
+    async segmentCommonImage(imageUrl: string, returnForm: 'crop' | 'mask' | 'whiteBK' | 'default' = 'crop'): Promise<string> {
+        console.log(`[AlibabaProvider] Segmenting image using SegmentCommonImage API (returnForm: ${returnForm})`);
+
+        const finalImageUrl = await this.ensurePublicUrl(imageUrl);
+
+        // Use Alibaba Vision Intelligence Platform endpoint
+        const baseUrl = 'https://imageseg.cn-shanghai.aliyuncs.com';
+        const params = new URLSearchParams({
+            Action: 'SegmentCommonImage',
+            ImageURL: finalImageUrl,
+            ...(returnForm !== 'default' && { ReturnForm: returnForm })
+        });
+
+        const response = await fetch(`${baseUrl}/?${params.toString()}`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${this.accessKeyId}`,
+                'Content-Type': 'application/json'
+            }
+        });
+
+        if (!response.ok) {
+            const error = await response.json();
+            console.error('[AlibabaProvider] SegmentCommonImage Error:', JSON.stringify(error));
+            throw new Error(`SegmentCommonImage API error: ${JSON.stringify(error)}`);
+        }
+
+        const result = await response.json();
+        console.log('[AlibabaProvider] SegmentCommonImage response:', JSON.stringify(result, null, 2));
+
+        const resultImageUrl = result.Data?.ImageURL;
+        if (!resultImageUrl) {
+            throw new Error('No ImageURL in SegmentCommonImage response');
+        }
+
+        console.log(`[AlibabaProvider] ✅ Segmentation successful, result URL: ${resultImageUrl}`);
+        return resultImageUrl;
+    }
+
     private async segmentObjectLegacy(imageUrl: string): Promise<string> {
         console.log('[AlibabaProvider] Calling Legacy Segmentation API...')
         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
@@ -900,6 +940,12 @@ export class AlibabaProvider implements ModelProvider {
                         y = cy - h / 2;
                     }
 
+                    // Calculate fontSize based on the SMALLER dimension to handle both horizontal and vertical text
+                    // For horizontal text: use height
+                    // For vertical text: use width
+                    const minDimension = Math.min(width, height)
+                    const fontSize = minDimension > 0 ? Math.round(minDimension * 0.8) : 24
+
                     textLayers.push({
                         name: `text_${index + 1}`,
                         type: 'text',
@@ -912,8 +958,7 @@ export class AlibabaProvider implements ModelProvider {
                         fill: item.text_color || '#333333',
                         style: item.style || 'body',
                         editable: true,
-                        // Pass derived fontSize logic to receiver via custom prop or let receiver calc
-                        fontSize: height > 0 ? Math.round(height * 0.8) : 24
+                        fontSize: fontSize
                     });
                 });
             }
@@ -933,32 +978,50 @@ export class AlibabaProvider implements ModelProvider {
 
         return textLayers;
     }
-
     private async processTextLayers(imageUrl: string, textLayers: any[]): Promise<any[]> {
         // Sequential processing to avoid Rate Limits (Throttling.RateQuota)
         const results: any[] = [];
 
+        console.log(`[AlibabaProvider] Processing ${textLayers.length} text layers into smart images...`);
+
         for (const item of textLayers) {
             try {
-                // 1. Calculate Crop URL
-                const cropUrl = this.generateCropUrl(imageUrl, item.rotate_rect, 1.1); // 10% padding
+                console.log(`[AlibabaProvider] Processing text: "${item.text.slice(0, 20)}..."`, {
+                    rotate_rect: item.rotate_rect,
+                    width: item.width,
+                    height: item.height
+                });
 
-                // 2. Remove Background (Matting)
-                console.log(`[AlibabaProvider] Matting text: ${item.text.slice(0, 10)}...`);
+                // Calculate AABB to check size
+                const aabb = this.calculateAABB(item.rotate_rect);
+                const totalPixels = aabb.width * aabb.height;
+
+                // Check if the text area is too small for matting
+                if (totalPixels < 3136) {
+                    console.warn(`[AlibabaProvider] Text area too small (${Math.round(aabb.width)}×${Math.round(aabb.height)} = ${totalPixels}px), skipping matting, using text fallback`);
+                    results.push(item);
+                    continue;
+                }
+
+                // 1. Calculate Crop URL with extra padding to ensure minimum size
+                const paddingScale = Math.max(1.5, Math.sqrt(3136 / totalPixels)); // Ensure at least 3136 pixels
+                const cropUrl = this.generateCropUrl(imageUrl, item.rotate_rect, paddingScale);
+                console.log(`[AlibabaProvider] Crop URL generated (padding: ${paddingScale.toFixed(2)}):`, cropUrl);
+
+                // 2. Remove Background using SegmentCommonImage API
+                console.log(`[AlibabaProvider] Starting segmentation for text: ${item.text.slice(0, 10)}...`);
 
                 // Add a small delay to be kind to the API rate limit
                 if (results.length > 0) {
                     await new Promise(resolve => setTimeout(resolve, 1000));
                 }
 
-                const matteUrl = await this.editImage(
-                    [cropUrl],
-                    "保留文字主体、装饰元素及文字底框（若有），仅移除外部背景，背景设为透明"
-                );
+                // Use SegmentCommonImage API with 'crop' return form (4-channel PNG with cropped edges)
+                const matteUrl = await this.segmentCommonImage(cropUrl, 'crop');
+
+                console.log(`[AlibabaProvider] ✅ Segmentation successful for "${item.text.slice(0, 10)}..."`);
 
                 // 3. Return as Image Layer (with metadata)
-                const aabb = this.calculateAABB(item.rotate_rect);
-
                 results.push({
                     name: `text_img_${item.name}`,
                     type: 'image',
@@ -975,12 +1038,15 @@ export class AlibabaProvider implements ModelProvider {
                     ocrStyle: item.style
                 });
 
-            } catch (e) {
-                console.warn(`[AlibabaProvider] Failed to matte text "${item.text}", falling back to flat text.`, e);
+            } catch (e: any) {
+                console.warn(`[AlibabaProvider] ❌ Failed to segment text "${item.text}", falling back to flat text.`);
+                console.warn(`[AlibabaProvider] Error details:`, e.message);
                 // Fallback: Return original text item (flat text)
                 results.push(item);
             }
         }
+
+        console.log(`[AlibabaProvider] Processed ${results.length} layers (${results.filter(r => r.subtype === 'text-image').length} as images, ${results.filter(r => r.type === 'text').length} as text)`);
 
         return results;
     }

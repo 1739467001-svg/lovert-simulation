@@ -12,13 +12,14 @@ import { VideoGeneratorOverlay } from './video-generator-overlay';
 import { ActiveGeneratorFrame } from './overlays/active-generator-frame';
 import { ContextMenu } from './context-menu';
 import { ContextToolbar, QuickEditTab } from './context-toolbar';
+import { ContextToolbar as ContextToolbarMulti } from './context-toolbar-multi';
 import { LayerToolbar } from './layer-toolbar';
 import { TextToolbar } from './text-toolbar';
 import { ShapeToolbar } from './shape-toolbar';
 import { QuickActionsPanel } from './quick-actions-panel';
 import { EraseOverlay } from "./erase-overlay"
 import { GenerativeOverlay } from "./generative-overlay"
-import { ExplodeControlPanel } from './explode-control-panel';
+
 import { Minimap } from './minimap';
 import { useKeyboardShortcuts } from '@/lib/hooks/use-keyboard-shortcuts';
 import { v4 as uuidv4 } from 'uuid'
@@ -175,7 +176,13 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
 
     // Helper to proxy external images
     const getImageUrl = (src: string) => {
-        if (!src) return '';
+        if (!src || typeof src !== 'string') return '';
+
+        // Bypass proxy for domains that support CORS
+        if (src.includes('replicate.delivery') || src.includes('volcengineapi.com')) {
+            return src;
+        }
+
         if (src.startsWith('http')) {
             return `/api/image-proxy?url=${encodeURIComponent(src)}`
         }
@@ -1088,7 +1095,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         isTextEditing,
         isGenerativeFilling,
         isQuickEditing,
-        isExploding,
+
         isMerging,
         finishMerge,
         mockupTargetId,
@@ -1933,7 +1940,7 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     // Auto-save logic
     useEffect(() => {
         // Don't auto-save if in explode editing mode or erased
-        if (!projectId || layers.length === 0 || isExploding) return
+        if (!projectId || layers.length === 0) return
 
         const timer = setTimeout(async () => {
             console.log("[Canvas] Auto-saving...")
@@ -2794,8 +2801,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 );
             })}
 
-            {/* Explode Edit Mode Controls */}
-            {isExploding && <ExplodeControlPanel />}
+            {/* Multi-Selection Toolbar */}
+            <ContextToolbarMulti />
 
             {/* Minimap Navigator */}
             <Minimap />
