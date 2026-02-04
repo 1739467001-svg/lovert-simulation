@@ -224,6 +224,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             console.log('[Upload] Adding image:', { id, fileName: file.name })
             setUploadedImages(prev => [...prev, { id, file, preview, base64 }])
         }
+
+        // Reset file input so the same file can be selected again if needed
+        if (fileInputRef.current) {
+            fileInputRef.current.value = ''
+        }
     }
 
     // Handle paste event
@@ -459,24 +464,38 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     const { zoom, stagePos } = useCanvasStore.getState()
                                     if (data.videoUrl) {
                                         const video = document.createElement('video')
-                                        const dim = await new Promise<{ width: number, height: number }>(r => {
-                                            video.onloadedmetadata = () => r({ width: video.videoWidth, height: video.videoHeight })
-                                            video.onerror = () => r({ width: 1280, height: 720 })
-                                            video.src = data.videoUrl
-                                        })
-                                        const x = (window.innerWidth / 2 - stagePos.x) / zoom - dim.width / 2
-                                        const y = (window.innerHeight / 2 - stagePos.y) / zoom - dim.height / 2
-                                        addLayer({ type: 'video', name: `AI 视频 ${new Date().toLocaleTimeString()}`, x, y, width: dim.width, height: dim.height, src: data.videoUrl })
+                                        video.onloadedmetadata = () => {
+                                            const width = video.videoWidth
+                                            const height = video.videoHeight
+                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
+                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            addLayer({ type: 'video', name: `AI 视频 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.videoUrl! })
+                                        }
+                                        video.onerror = () => {
+                                            const width = 1280
+                                            const height = 720
+                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
+                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            addLayer({ type: 'video', name: `AI 视频 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.videoUrl! })
+                                        }
+                                        video.src = data.videoUrl
                                     } else if (data.imageUrl) {
                                         const img = new Image()
-                                        const dim = await new Promise<{ width: number, height: number }>(r => {
-                                            img.onload = () => r({ width: img.naturalWidth, height: img.naturalHeight })
-                                            img.onerror = () => r({ width: 512, height: 512 })
-                                            img.src = data.imageUrl
-                                        })
-                                        const x = (window.innerWidth / 2 - stagePos.x) / zoom - dim.width / 2
-                                        const y = (window.innerHeight / 2 - stagePos.y) / zoom - dim.height / 2
-                                        addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width: dim.width, height: dim.height, src: data.imageUrl })
+                                        img.onload = () => {
+                                            const width = img.naturalWidth
+                                            const height = img.naturalHeight
+                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
+                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.imageUrl! })
+                                        }
+                                        img.onerror = () => {
+                                            const width = 512
+                                            const height = 512
+                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
+                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.imageUrl! })
+                                        }
+                                        img.src = data.imageUrl
                                     }
                                 }
                             } else if (data.type === 'error') {
@@ -829,91 +848,93 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     <div className="px-4 pt-3 pb-1">
                                         {/* Markers Chips */}
                                         {markers.length > 0 && markers.map((marker) => (
-                                            <DropdownMenu key={marker.id}>
-                                                <DropdownMenuTrigger asChild>
-                                                    <span
-                                                        className="inline-flex items-center gap-1 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1 mr-1.5 mb-1.5 align-middle animate-in fade-in zoom-in duration-200 cursor-pointer hover:bg-orange-100 transition-colors"
-                                                    >
-                                                        {marker.previewUrl && (
-                                                            <span
-                                                                className="w-5 h-5 rounded overflow-hidden inline-block"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation()
-                                                                    marker.previewUrl && setPreviewImage(marker.previewUrl)
-                                                                }}
-                                                            >
-                                                                <img
-                                                                    src={marker.previewUrl}
-                                                                    alt={`Marker ${marker.number}`}
-                                                                    className="w-full h-full object-cover"
-                                                                />
-                                                            </span>
-                                                        )}
-                                                        <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">
-                                                            {marker.number}
-                                                        </span>
-                                                        <span className="text-xs text-orange-700 font-medium max-w-[100px] truncate">
-                                                            {marker.isAnalyzing ? (
-                                                                <span className="animate-pulse">分析中...</span>
-                                                            ) : (
-                                                                marker.description || '标记区域'
-                                                            )}
-                                                        </span>
-                                                        <ChevronDown className="w-3 h-3 text-orange-400" />
-                                                        <button
-                                                            onClick={(e) => {
-                                                                e.stopPropagation()
-                                                                removeMarker(marker.id)
-                                                            }}
-                                                            className="w-4 h-4 flex items-center justify-center text-orange-400 hover:text-orange-600 transition-colors ml-0.5"
-                                                        >
-                                                            <X className="w-3 h-3" />
-                                                        </button>
-                                                    </span>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuPortal>
-                                                    <DropdownMenuContent
-                                                        side="top"
-                                                        align="end"
-                                                        sideOffset={12}
-                                                        className="min-w-[140px] p-3 rounded-xl bg-white border-0 z-[100]"
-                                                        style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.12)' }}
-                                                    >
-                                                        {/* 标题 */}
-                                                        <p className="text-[11px] text-gray-400 font-normal mb-2.5">Object Marked</p>
-
-                                                        {/* 当前分析结果 */}
-                                                        <div className="flex items-center gap-2.5">
+                                            <div key={marker.id} className="inline-flex items-center gap-1 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1 mr-1.5 mb-1.5 align-middle animate-in fade-in zoom-in duration-200 hover:bg-orange-100 transition-colors">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger asChild>
+                                                        <div className="flex items-center gap-1 cursor-pointer">
                                                             {marker.previewUrl && (
-                                                                <img
-                                                                    src={marker.previewUrl}
-                                                                    className="w-8 h-8 rounded-lg object-cover"
-                                                                />
+                                                                <span
+                                                                    className="w-5 h-5 rounded overflow-hidden inline-block"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation()
+                                                                        marker.previewUrl && setPreviewImage(marker.previewUrl)
+                                                                    }}
+                                                                >
+                                                                    <img
+                                                                        src={marker.previewUrl}
+                                                                        alt={`Marker ${marker.number}`}
+                                                                        className="w-full h-full object-cover"
+                                                                    />
+                                                                </span>
                                                             )}
-                                                            <span className="text-[13px] text-gray-800 flex-1">
-                                                                {marker.description || '标记区域'}
+                                                            <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">
+                                                                {marker.number}
                                                             </span>
-                                                            <Check className="w-4 h-4 text-orange-500" strokeWidth={2.5} />
+                                                            <span className="text-xs text-orange-700 font-medium max-w-[100px] truncate">
+                                                                {marker.isAnalyzing ? (
+                                                                    <span className="animate-pulse">分析中...</span>
+                                                                ) : (
+                                                                    marker.description || '标记区域'
+                                                                )}
+                                                            </span>
+                                                            <ChevronDown className="w-3 h-3 text-orange-400" />
                                                         </div>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuPortal>
+                                                        <DropdownMenuContent
+                                                            side="top"
+                                                            align="end"
+                                                            sideOffset={12}
+                                                            className="min-w-[140px] p-3 rounded-xl bg-white border-0 z-[100]"
+                                                            style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.12)' }}
+                                                        >
+                                                            {/* 标题 */}
+                                                            <p className="text-[11px] text-gray-400 font-normal mb-2.5">Object Marked</p>
 
-                                                        {/* 自定义输入行 */}
-                                                        <div className="flex items-center gap-2.5 mt-3 pt-2.5 border-t border-gray-100">
-                                                            <MapPin className="w-4 h-4 text-gray-400" />
-                                                            <input
-                                                                type="text"
-                                                                placeholder="自定义"
-                                                                className="flex-1 text-[13px] text-gray-800 bg-transparent border-0 outline-none placeholder:text-gray-400"
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === 'Enter' && e.currentTarget.value) {
-                                                                        updateMarker(marker.id, { description: e.currentTarget.value })
-                                                                        e.currentTarget.value = ''
-                                                                    }
-                                                                }}
-                                                            />
-                                                        </div>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenuPortal>
-                                            </DropdownMenu>
+                                                            {/* 当前分析结果 */}
+                                                            <div className="flex items-center gap-2.5">
+                                                                {marker.previewUrl && (
+                                                                    <img
+                                                                        src={marker.previewUrl}
+                                                                        className="w-8 h-8 rounded-lg object-cover"
+                                                                    />
+                                                                )}
+                                                                <span className="text-[13px] text-gray-800 flex-1">
+                                                                    {marker.description || '标记区域'}
+                                                                </span>
+                                                                <Check className="w-4 h-4 text-orange-500" strokeWidth={2.5} />
+                                                            </div>
+
+                                                            {/* 自定义输入行 */}
+                                                            <div className="flex items-center gap-2.5 mt-3 pt-2.5 border-t border-gray-100">
+                                                                <MapPin className="w-4 h-4 text-gray-400" />
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="自定义"
+                                                                    className="flex-1 text-[13px] text-gray-800 bg-transparent border-0 outline-none placeholder:text-gray-400"
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter' && e.currentTarget.value) {
+                                                                            updateMarker(marker.id, { description: e.currentTarget.value })
+                                                                            e.currentTarget.value = ''
+                                                                        }
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenuPortal>
+                                                </DropdownMenu>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation()
+                                                        removeMarker(marker.id)
+                                                    }}
+                                                    className="w-4 h-4 flex items-center justify-center text-orange-400 hover:text-orange-600 hover:bg-orange-200 rounded-full transition-colors ml-0.5"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            </div>
                                         ))}
 
                                         {uploadedImages.map((img) => (
@@ -940,10 +961,14 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
                                                 {/* Remove Button */}
                                                 <button
-                                                    onClick={() => removeImage(img.id)}
-                                                    className="w-3 h-3 flex items-center justify-center text-gray-500 hover:text-red-600 transition-colors"
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation()
+                                                        removeImage(img.id)
+                                                    }}
+                                                    className="w-4 h-4 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-gray-200 rounded-full transition-colors ml-1"
                                                 >
-                                                    <X className="w-2.5 h-2.5" />
+                                                    <X className="w-3 h-3" />
                                                 </button>
                                             </span>
                                         ))}

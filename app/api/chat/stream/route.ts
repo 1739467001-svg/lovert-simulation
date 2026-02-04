@@ -79,6 +79,21 @@ export async function POST(request: NextRequest) {
                     content: msg.content
                 }))
 
+                // 🔥 Extract images from history for reference (最近的用户上传图片)
+                const historyImages: string[] = []
+                for (const msg of previousMessages) {
+                    if (msg.role === 'user' && msg.metadata) {
+                        try {
+                            const meta = JSON.parse(msg.metadata)
+                            if (meta.images && Array.isArray(meta.images)) {
+                                historyImages.push(...meta.images)
+                                if (historyImages.length >= 3) break // 最多取3张
+                            }
+                        } catch (e) { /* ignore parse error */ }
+                    }
+                }
+                console.log(`[StreamChat] Found ${historyImages.length} images from chat history`)
+
                 // Save user message
                 await prisma.message.create({
                     data: {
@@ -89,6 +104,278 @@ export async function POST(request: NextRequest) {
                         metadata: hasImages ? JSON.stringify({ images: images.slice(0, 3) }) : undefined
                     }
                 })
+
+                // ========== 阶段 1: 意图识别与初步分析 ==========
+                // 所有模式（快速/思考）都会先经过此步骤，以确保非设计需求（如打招呼、问你是谁）能直接文字回复
+
+                // 准备分析变量
+                let analysis: {
+                    type?: 'general_chat' | 'needs_clarification' | 'design_generation';
+                    reply?: string;
+                    agent?: string;
+                    category?: string;
+                    isPhysicalMockup?: boolean;
+                    understanding: string;
+                    needsClarification?: boolean;
+                    clarificationQuestions?: string[];
+                } = {
+                    understanding: '' // Start empty to prevent using placeholder as fallback reply
+                }
+
+                const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
+
+                // 发送初步思考状态
+                controller.enqueue(sendEvent('step', {
+                    step: 'thinking',
+                    title: '意图识别...',
+                    content: hasImages
+                        ? `我正在分析您上传的 ${images.length} 张图片${message ? `，并理解您的需求："${message}"` : '的设计风格'}`
+                        : '正在分析您的请求...',
+                    isCollapsible: true,
+                    isExpanded: true
+                }))
+
+                // 执行意图分类
+                if (hasImages && images.length > 0) {
+                    try {
+                        const cocoPersona = AGENT_PERSONAS.coco
+                        const entryPrompt = `${cocoPersona.systemPrompt}
+
+                        IMPORTANT: Analyze the user's request (and the uploaded images) and classify it into one of three types:
+                        1. "general_chat": The user is asking a question, greeting, chatting, OR asking a FOLLOW-UP question about the previous conversation (e.g., "Who are you?", "What did I just ask?", "Explain these images").
+                        2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster like this", "Improve this logo").
+                        3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
+
+                        JSON Output Format:
+                        {
+                        "type": "general_chat" | "needs_clarification" | "design_generation",
+                        "reply": "Your answer to the user (for general_chat)",
+                        "agent": "lumen|cameron|vireo|poster|ipman" (for design tasks),
+                        "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
+                        "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
+                        "understanding": "Slightly more detailed understanding (1-2 sentences)",
+                        "clarificationQuestions": ["Question 1", "Question 2"] // Only for needs_clarification
+                        }`
+
+                        const structuralMessages: any[] = []
+                        chatHistory.forEach(h => { structuralMessages.push({ role: h.role, content: h.content }) })
+
+                        const currentContent: any[] = []
+                        for (let i = 0; i < Math.min(images.length, 3); i++) {
+                            currentContent.push({ type: 'image_url', image_url: { url: images[i] } })
+                        }
+                        currentContent.push({ type: 'text', text: entryPrompt })
+                        structuralMessages.push({ role: 'user', content: currentContent })
+
+                        const visionResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
+                                messages: structuralMessages,
+                                max_tokens: 800
+                            })
+                        })
+
+                        if (visionResponse.ok) {
+                            const visionResult = await visionResponse.json()
+                            let content = visionResult.choices?.[0]?.message?.content
+                            if (content) {
+                                // 尝试从内容中提取 JSON
+                                const jsonMatch = content.match(/\{[\s\S]*\}/)
+                                if (jsonMatch) {
+                                    try {
+                                        const parsed = JSON.parse(jsonMatch[0])
+                                        analysis = { ...analysis, ...parsed }
+                                    } catch (e) {
+                                        console.warn('[StreamChat] Vision JSON parse failed')
+                                        analysis.understanding = content.substring(0, 500)
+                                    }
+                                } else {
+                                    // 如果没有 JSON，则将全文作为理解（可能是直接回复了文字）
+                                    analysis.understanding = content.substring(0, 500)
+                                    // 如果内容看起来像对话（没有设计相关的词），尝试设为 general_chat
+                                    if (content.length > 5 && !content.includes('{')) {
+                                        analysis.type = 'general_chat'
+                                        analysis.reply = content
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.error('[StreamChat] Vision analysis error:', e)
+                    }
+                } else {
+                    try {
+                        const cocoPersona = AGENT_PERSONAS.coco
+                        const messages = [
+                            {
+                                role: 'system',
+                                content: `${cocoPersona.systemPrompt}
+
+IMPORTANT: Analyze the user's request and classify it into one of three types:
+1. "general_chat": The user is asking a question, greeting, chatting, OR asking a FOLLOW-UP question about the previous conversation (e.g., "Who are you?", "What did I just ask?", "Explain your previous answer").
+2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster", "Design a logo").
+3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
+
+JSON Output Format:
+{
+    "type": "general_chat" | "needs_clarification" | "design_generation",
+    "reply": "Your answer to the user (for general_chat)",
+    "agent": "lumen|cameron|vireo|poster|ipman"(for design tasks),
+    "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
+    "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
+    "understanding": "summary of request",
+    "clarificationQuestions": ["Question 1", "Question 2"] // Only for needs_clarification
+}
+`
+                            }
+                        ]
+
+                        chatHistory.forEach(h => { messages.push({ role: h.role, content: h.content || '' }) })
+                        messages.push({ role: 'user', content: effectiveMessage })
+
+                        const analysisResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
+                                input: { messages },
+                                parameters: { result_format: 'message' }
+                            })
+                        })
+
+                        if (analysisResponse.ok) {
+                            const result = await analysisResponse.json()
+                            const content = result.output?.choices?.[0]?.message?.content
+                            if (content) {
+                                const jsonMatch = content.match(/\{[\s\S]*\}/)
+                                if (jsonMatch) {
+                                    try {
+                                        analysis = { ...analysis, ...JSON.parse(jsonMatch[0]) }
+                                    } catch (e) {
+                                        console.warn('[StreamChat] Text JSON parse failed')
+                                        analysis.understanding = content.substring(0, 500)
+                                    }
+                                } else {
+                                    // 兜底：如果没返回 JSON 但返回了文字，尝试解析为闲聊
+                                    analysis.understanding = content.substring(0, 500)
+                                    if (content.length > 2) {
+                                        analysis.type = 'general_chat'
+                                        analysis.reply = content
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.error('[StreamChat] Text analysis error:', e)
+                    }
+                }
+
+                // 处理非设计请求
+                if (analysis.type === 'general_chat') {
+                    const reply = analysis.reply || analysis.understanding || "我在这里，请问有什么可以帮您的？";
+                    await prisma.message.create({
+                        data: {
+                            projectId,
+                            role: 'agent',
+                            content: reply,
+                            type: 'text',
+                            metadata: JSON.stringify({ agent: 'coco', category: 'general_chat' })
+                        }
+                    })
+
+                    controller.enqueue(sendEvent('step', {
+                        step: 'complete',
+                        content: reply,
+                        title: '回复',
+                        projectId: projectId
+                    }))
+
+                    controller.enqueue(sendEvent('done', { success: true, projectId }))
+                    controller.close()
+                    return
+                }
+
+                // 处理模糊请求
+                if (analysis.type === 'needs_clarification' || (analysis.needsClarification && analysis.clarificationQuestions && analysis.clarificationQuestions.length > 0)) {
+                    const questions = analysis.clarificationQuestions || []
+                    const clarificationContent = analysis.reply ||
+                        `我来为您设计一张${analysis.category || '作品'}。为了创作出最符合您需求的方案，我需要了解一些关键信息：\n\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}\n\n请提供这些信息，我将为您创作专业的${analysis.category || '设计'}！`
+
+                    await prisma.message.create({
+                        data: {
+                            projectId,
+                            role: 'agent',
+                            content: clarificationContent,
+                            type: 'text',
+                            metadata: JSON.stringify({
+                                agent: 'coco',
+                                category: analysis.category || 'design',
+                                needsClarification: true
+                            })
+                        }
+                    })
+
+                    controller.enqueue(sendEvent('step', {
+                        step: 'complete',
+                        content: clarificationContent,
+                        title: '需求澄清',
+                        projectId: projectId
+                    }))
+
+                    controller.enqueue(sendEvent('done', { success: true, projectId }))
+                    controller.close()
+                    return
+                }
+
+                // 🔥 完完整整解决的关键：如果既不是 general_chat 也不是 design_generation，且没有明确 reply，
+                // 则视为需要进一步沟通或分类失败，不要盲目进入生成流程
+                if (analysis.type !== 'design_generation') {
+                    // 确保 fallbackReply 不再是无意义的占位符
+                    const fallbackReply = analysis.reply || analysis.understanding || "我收到了您的请求，但还不确定您是否想要开始设计（如制作海报、Logo等）。您可以直接告诉我想做什么，或者和我闲聊。";
+
+                    await prisma.message.create({
+                        data: {
+                            projectId,
+                            role: 'agent',
+                            content: fallbackReply,
+                            type: 'text',
+                            metadata: JSON.stringify({ agent: 'coco', category: 'undetermined' })
+                        }
+                    })
+
+                    controller.enqueue(sendEvent('step', {
+                        step: 'complete',
+                        content: fallbackReply,
+                        title: '分析中',
+                        projectId: projectId
+                    }))
+
+                    controller.enqueue(sendEvent('done', { success: true, projectId }))
+                    controller.close()
+                    return
+                }
+
+                // 保存推理消息（仅限设计任务）
+                await prisma.message.create({
+                    data: {
+                        projectId,
+                        role: 'agent',
+                        content: analysis.understanding,
+                        type: 'reasoning',
+                        metadata: JSON.stringify({ agent: 'coco', category: analysis.category || 'design' })
+                    }
+                })
+
+                // 显示结论（意图识别）
+                controller.enqueue(sendEvent('step', {
+                    step: 'understanding',
+                    title: '意图识别',
+                    content: analysis.understanding
+                }))
+
+                // ========== 阶段 2: 准备设计流 (只有 design_generation 意图才会到达这里) ==========
 
                 // ========== 提前检查模型可用性 ==========
                 if (modelId && !autoModelSelection) {
@@ -498,15 +785,23 @@ export async function POST(request: NextRequest) {
 
                             const volcengine = new VolcengineProvider()
 
+                            // Buffer for accumulation
+                            let reasoningBuffer = ''
+                            let hasSentThinkingStart = false
+
                             await volcengine.chatStream(
                                 [
                                     {
                                         role: 'system',
                                         content: `你是AI个人助手，需实现“边想边搜边答”，核心规则如下：
-1. 若问题涉及“时效性、知识盲区、信息不足”，必须调用web_search；
+一、思考与搜索判断（必须实时输出思考过程）：
+1. 若问题涉及“时效性（如近3年数据）、知识盲区（如具体企业薪资）、信息不足”，必须调用web_search；
 2. 思考时需说明“是否需要搜索”“为什么搜”“搜索关键词是什么”。
-3. 优先使用搜索到的资料，引用格式为[1] (URL地址)；
-4. 结尾需列出所有参考资料。`
+
+二、回答规则：
+1. 优先使用搜索到的资料，引用格式为\`[1] (URL地址)\`；
+2. 结构清晰（用序号、分段），多使用简单易懂的表述；
+3. 结尾需列出所有参考资料（格式：1. [资料标题](URL)）。`
                                     },
                                     { role: 'user', content: effectiveMessage }
                                 ],
@@ -516,11 +811,17 @@ export async function POST(request: NextRequest) {
 
                                         // 思考过程
                                         if (chunkType === 'response.reasoning_summary_text.delta') {
-                                            safeSend('step', {
-                                                step: 'thinking',
-                                                title: 'AI 思考中',
-                                                content: chunk.delta || ''
-                                            })
+                                            reasoningBuffer += chunk.delta || ''
+
+                                            // 仅发送一次开始思考的状态，避免刷屏
+                                            if (!hasSentThinkingStart) {
+                                                safeSend('step', {
+                                                    step: 'thinking',
+                                                    title: 'AI 思考中',
+                                                    content: '正在进行深度思考和分析...'
+                                                })
+                                                hasSentThinkingStart = true
+                                            }
                                         }
 
                                         // 搜索状态
@@ -553,14 +854,23 @@ export async function POST(request: NextRequest) {
                                             }
                                         }
 
-                                        // 最终回答的文本片段
+                                        // 最终回答的文本片段 (意味着思考结束)
+                                        // 最终回答的文本片段 (意味着思考结束)
                                         else if (chunkType === 'response.output_text.delta') {
-                                            // 可以在这里累积文本，或者直接发送给前端
-                                            // 对于 Lovart 的 UI，我们可能需要特殊处理
+                                            // Do nothing to prevent fragmentation
                                         }
                                     }
                                 }
                             )
+
+                            // Flush any remaining reasoning buffer at the end of the stream
+                            if (reasoningBuffer) {
+                                safeSend('step', {
+                                    step: 'thinking',
+                                    title: 'AI 思考完成',
+                                    content: reasoningBuffer
+                                })
+                            }
 
                             // 注意：这里的 chatStream 是流式的，上面的逻辑需要与外层控制流协调
                             // 为了简化，这里我们仅使用它进行联网搜索和分析，
@@ -576,16 +886,24 @@ export async function POST(request: NextRequest) {
                         ? detectedSkill.negativePrompt
                         : "NO watermark, NO distorted elements."
 
+                    // 🔥 referenceImages: 优先使用当前消息图片，其次历史图片，最后搜索图片
                     const referenceImages = hasImages
                         ? images.slice(0, 3)
-                        : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined)
+                        : (historyImages.length > 0 ? historyImages.slice(0, 3)
+                            : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined))
 
-                    // 使用 Skill 的专业 Prompt 模板
+                    const hasReferenceImages = hasImages || historyImages.length > 0 || searchImages.length > 0
+                    if (!hasImages && historyImages.length > 0) {
+                        console.log(`[StreamChat] Using ${historyImages.length} images from history as reference`)
+                    }
+
+                    // 使用 Skill 的专业 Prompt 模板，如果没有 Skill 则使用 AI 生成的设计方案
+                    const basePrompt = designPlan || effectiveMessage
                     const finalPrompt = skillUsed && detectedSkill
-                        ? generateSkillPrompt(detectedSkill, effectiveMessage)
-                        : (hasImages || searchImages.length > 0)
-                            ? `Professional design. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
-                            : `Professional design. ${effectiveMessage}. ${negativeConstraints}`
+                        ? generateSkillPrompt(detectedSkill, basePrompt)
+                        : hasReferenceImages
+                            ? `Professional design. Target: ${basePrompt}. Style: similar to reference images. ${negativeConstraints}`
+                            : `Professional design. ${basePrompt}. ${negativeConstraints}`
 
                     // 优先使用用户手动选择的模型
                     const skillPreferredModel = skillUsed && detectedSkill ? detectedSkill.preferredModel : null
@@ -596,6 +914,71 @@ export async function POST(request: NextRequest) {
 
                     // ========== 再次检查生成模型的可用性（快速模式） ==========
                     let generationModelCheckError = ''
+
+                    // 🔥 Analyze for multiple products (Batch Generation)
+                    let targetProducts: string[] = []
+
+                    // Only analyze if text length is sufficient and likely contains multiple items
+                    if (effectiveMessage.length > 2 && (effectiveMessage.includes('、') || effectiveMessage.includes(',') || effectiveMessage.includes('和') || effectiveMessage.includes(' '))) {
+                        try {
+                            const analysisResponse = await fetch('https://ark.cn-beijing.volces.com/api/v3/chat/completions', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${process.env.VOLCENGINE_API_KEY || process.env.VOLCENGINE_API_KEY_DOUBAO}`
+                                },
+                                body: JSON.stringify({
+                                    model: 'ep-20250203160455-24hzh', // Use Doubao Pro for analysis
+                                    messages: [
+                                        {
+                                            role: 'system',
+                                            content: `Analyze the user's design request. If the user explicitly lists multiple specific physical products/items to design for (e.g. "T-shirt, Mug, Bag"), extract them into a JSON array. 
+                                            Ignore abstract concepts. If only one product or general request, return empty array.
+                                            Format: {"products": ["Product A", "Product B"]}
+                                            Example: "Design a logo for T-shirt and Mug" -> {"products": ["T-shirt", "Mug"]}`
+                                        },
+                                        {
+                                            role: 'user',
+                                            content: effectiveMessage
+                                        }
+                                    ],
+                                    parameters: { result_format: 'message' }
+                                })
+                            })
+
+                            if (analysisResponse.ok) {
+                                const result = await analysisResponse.json()
+                                const content = result.choices?.[0]?.message?.content
+                                console.log('[BatchGen] Analysis response:', content)
+                                if (content) {
+                                    const jsonMatch = content.match(/\{[\s\S]*\}/)
+                                    if (jsonMatch) {
+                                        try {
+                                            const parsed = JSON.parse(jsonMatch[0])
+                                            if (parsed.products && Array.isArray(parsed.products) && parsed.products.length > 1) {
+                                                targetProducts = parsed.products
+                                                console.log(`[BatchGen] Detected multiple products: ${targetProducts.join(', ')}`)
+
+                                                // Notify user
+                                                safeSend('step', {
+                                                    step: 'thinking',
+                                                    title: '多产品批量生成',
+                                                    content: `识别到多个产品需求，将分别生成：${targetProducts.join('、')}`
+                                                })
+                                            }
+                                        } catch (e) {
+                                            console.error('[BatchGen] JSON parse failed:', e)
+                                        }
+                                    }
+                                }
+                            } else {
+                                const errorText = await analysisResponse.text()
+                                console.error('[BatchGen] API call failed:', analysisResponse.status, errorText)
+                            }
+                        } catch (e) {
+                            console.error('[BatchGen] Analysis failed:', e)
+                        }
+                    }
 
                     if (generationModel === 'gemini-2.5-flash-image' || generationModel === 'Gemini 3 Pro Image') {
                         if (!process.env.GOOGLE_GEMINI_API_KEY && !process.env.NEWCOIN_API_KEY) {
@@ -707,232 +1090,145 @@ export async function POST(request: NextRequest) {
                         }
                     })
 
-                    safeSend('step', {
-                        step: 'generating',
-                        content: skillOutputType === 'video' ? '正在生成视频...' : skillOutputType === '3d' ? '正在生成3D模型...' : '正在生成您的设计...',
-                        modelName: modelDisplayName,
-                        estimatedTime: estimatedTime,
-                        startTime: Date.now()
-                    })
+                    // 🔥 Batch Generation Loop
+                    const productsToGenerate = targetProducts.length > 0 ? targetProducts : [null]
+                    const generatedResults: { product: string | null, imageUrl: string, videoUrl: string, modelUrl: string }[] = []
 
-                    const genResponse = await fetch(`${request.nextUrl.origin}/api/generate`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            prompt: finalPrompt,
-                            model: generationModel,
-                            agentType: 'lumen',
-                            projectId,
-                            referenceImages,
-                            outputType: skillOutputType,
-                            skillId: skillUsed && detectedSkill ? detectedSkill.id : undefined
-                        })
-                    })
+                    for (let i = 0; i < productsToGenerate.length; i++) {
+                        const product = productsToGenerate[i]
 
-                    let imageUrl = ''
-                    let videoUrl = ''
-                    let modelUrl = ''
+                        // Prepare prompt and status content
+                        let currentPrompt = finalPrompt
+                        let statusContent = skillOutputType === 'video' ? '正在生成视频...' : skillOutputType === '3d' ? '正在生成3D模型...' : '正在生成您的设计...'
 
-                    if (!genResponse.ok) {
-                        // 处理生成失败的情况
-                        const errorData = await genResponse.json()
-                        let errorMessage = errorData.error || '生成失败'
-
-                        // 检查是否是 429 错误（请求次数超限）
-                        if (genResponse.status === 429 || errorMessage.includes('quota exceeded') || errorMessage.includes('Too Many Requests')) {
-                            errorMessage = '⚠️ API 请求次数已达到限制\n\n请稍后再试，或联系管理员增加配额。'
-                        } else if (errorData.suggestion) {
-                            errorMessage = `${errorMessage}\n\n${errorData.suggestion}`
+                        if (product) {
+                            // Inject product name into prompt
+                            currentPrompt = finalPrompt.replace('User request:', `User request (Design target: ${product}):`)
+                            statusContent = `正在生成 ${product} 设计... (${i + 1}/${productsToGenerate.length})`
                         }
 
-                        // 发送错误消息
+                        // Send generation step
                         safeSend('step', {
-                            step: 'error',
-                            content: errorMessage
+                            step: 'generating',
+                            content: statusContent,
+                            modelName: modelDisplayName,
+                            estimatedTime: estimatedTime,
+                            startTime: Date.now()
                         })
 
-                        // 保存错误消息到数据库
-                        await prisma.message.create({
-                            data: {
+                        // Call Generation API
+                        const genResponse = await fetch(`${request.nextUrl.origin}/api/generate`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                prompt: currentPrompt,
+                                model: generationModel,
+                                agentType: 'lumen',
                                 projectId,
-                                role: 'agent',
-                                content: errorMessage,
-                                type: 'text',
-                                metadata: JSON.stringify({
-                                    agent: 'lumen',
-                                    error: true,
-                                    errorDetails: errorData
-                                })
-                            }
+                                referenceImages,
+                                outputType: skillOutputType,
+                                skillId: skillUsed && detectedSkill ? detectedSkill.id : undefined
+                            })
                         })
 
-                        safeSend('done', { success: false, error: errorMessage })
-
-                        try {
-                            controller.close()
-                        } catch (e) {
-                            console.warn('[StreamChat] Controller already closed')
+                        if (!genResponse.ok) {
+                            const errorData = await genResponse.json()
+                            let errorMessage = errorData.error || '生成失败'
+                            if (genResponse.status === 429 || errorMessage.includes('quota exceeded')) {
+                                errorMessage = '⚠️ API 请求次数已达到限制'
+                            }
+                            safeSend('step', { step: 'error', content: `${product ? product + ' ' : ''}生成失败: ${errorMessage}` })
+                            continue
                         }
+
+                        const genResult = await genResponse.json()
+                        const imageUrl = genResult.imageUrl || genResult.imageBase64 || ''
+                        const videoUrl = genResult.videoUrl || ''
+                        const modelUrl = genResult.modelUrl || ''
+
+                        if (imageUrl || videoUrl || modelUrl) {
+                            generatedResults.push({ product, imageUrl, videoUrl, modelUrl })
+
+                            // Save to GeneratedFile
+                            await prisma.generatedFile.create({
+                                data: {
+                                    projectId,
+                                    fileType: videoUrl ? 'video' : modelUrl ? '3d' : 'image',
+                                    fileUrl: videoUrl || modelUrl || imageUrl,
+                                    thumbnail: videoUrl || modelUrl ? imageUrl : undefined,
+                                    prompt: currentPrompt,
+                                    model: generationModel,
+                                    agent: 'lumen',
+                                    metadata: JSON.stringify({
+                                        product,
+                                        outputType: skillOutputType,
+                                        autoSelected: autoModelSelection,
+                                        hasReferenceImages: hasImages || searchImages.length > 0,
+                                        skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
+                                        skillName: skillUsed && detectedSkill ? detectedSkill.name : null
+                                    })
+                                }
+                            })
+
+                            // Send individual completion step
+                            // For batch, send 'complete' means one item shows up
+                            safeSend('step', {
+                                step: 'complete',
+                                content: product ? `${product} 设计完成` : '设计完成',
+                                imageUrl: imageUrl,
+                                videoUrl: videoUrl,
+                                modelUrl: modelUrl,
+                                title: product || undefined,
+                                isCollapsible: productsToGenerate.length > 1 // Collapse intermediate steps if batch
+                            })
+                        }
+                    }
+
+                    // ========== Final Summary & Persistence ==========
+                    if (generatedResults.length === 0) {
+                        safeSend('done', { success: false, error: '生成失败，请重试' })
+                        try { controller.close() } catch (e) { }
                         return
                     }
 
-                    const genResult = await genResponse.json()
-                    imageUrl = genResult.imageUrl || genResult.imageBase64 || ''
-                    videoUrl = genResult.videoUrl || ''
-                    modelUrl = genResult.modelUrl || ''
+                    const allImageUrls = generatedResults.map(r => r.imageUrl).filter(Boolean)
+                    const allVideoUrls = generatedResults.map(r => r.videoUrl).filter(Boolean)
+                    const allModelUrls = generatedResults.map(r => r.modelUrl).filter(Boolean)
 
-                    // 保存生成的文件到 GeneratedFile 表
-                    if (imageUrl) {
-                        await prisma.generatedFile.create({
-                            data: {
-                                projectId,
-                                fileType: 'image',
-                                fileUrl: imageUrl,
-                                prompt: effectiveMessage,
-                                model: generationModel,
-                                agent: 'lumen',
-                                metadata: JSON.stringify({
-                                    outputType: skillOutputType,
-                                    autoSelected: autoModelSelection,
-                                    hasReferenceImages: hasImages || searchImages.length > 0,
-                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
-                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
+                    let summary = ''
+                    if (productsToGenerate.length > 1) {
+                        summary = `完成！已为您批量生成了 ${generatedResults.length} 款设计：${generatedResults.map(r => r.product).join('、')}。`
+                    } else {
+                        let baseSummary = (skillOutputType === 'video') ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
+                            : (skillOutputType === '3d') ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
+                                : (skillUsed && detectedSkill) ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
+                                    : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
+
+                        if (allImageUrls.length === 1 && !allVideoUrls.length && !allModelUrls.length) {
+                            try {
+                                const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
+                                const summaryResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Authorization': `Bearer ${apiKey}`,
+                                        'Content-Type': 'application/json'
+                                    },
+                                    body: JSON.stringify({
+                                        model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
+                                        messages: [
+                                            { role: 'system', content: '你是专业设计师，请简要分析生成的设计图。' },
+                                            { role: 'user', content: [{ type: 'text', text: '请分析这张设计图，100字以内。' }, { type: 'image_url', image_url: { url: allImageUrls[0] } }] }
+                                        ],
+                                        max_tokens: 300
+                                    })
                                 })
-                            }
-                        })
-                    }
-
-                    if (videoUrl) {
-                        await prisma.generatedFile.create({
-                            data: {
-                                projectId,
-                                fileType: 'video',
-                                fileUrl: videoUrl,
-                                thumbnail: imageUrl || undefined,
-                                prompt: effectiveMessage,
-                                model: generationModel,
-                                agent: 'lumen',
-                                metadata: JSON.stringify({
-                                    outputType: skillOutputType,
-                                    autoSelected: autoModelSelection,
-                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
-                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
-                                })
-                            }
-                        })
-                    }
-
-                    if (modelUrl) {
-                        await prisma.generatedFile.create({
-                            data: {
-                                projectId,
-                                fileType: '3d',
-                                fileUrl: modelUrl,
-                                thumbnail: imageUrl || undefined,
-                                prompt: effectiveMessage,
-                                model: generationModel,
-                                agent: 'lumen',
-                                metadata: JSON.stringify({
-                                    outputType: skillOutputType,
-                                    autoSelected: autoModelSelection,
-                                    skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
-                                    skillName: skillUsed && detectedSkill ? detectedSkill.name : null
-                                })
-                            }
-                        })
-                    }
-
-                    // 生成完成后，让 AI 分析并总结设计方案
-                    let summary = (skillOutputType === 'video') ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
-                        : (skillOutputType === '3d') ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
-                            : (skillUsed && detectedSkill) ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
-                                : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
-
-                    // 如果生成了图片，使用 AI 分析图片内容并生成详细说明
-                    if (imageUrl) {
-                        try {
-                            const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                            const summaryResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                                method: 'POST',
-                                headers: {
-                                    'Authorization': `Bearer ${apiKey}`,
-                                    'Content-Type': 'application/json'
-                                },
-                                body: JSON.stringify({
-                                    model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                    messages: [
-                                        {
-                                            role: 'system',
-                                            content: '你是一位专业的设计师，需要分析生成的设计图并给出详细的设计说明。'
-                                        },
-                                        {
-                                            role: 'user',
-                                            content: [
-                                                {
-                                                    type: 'image_url',
-                                                    image_url: { url: imageUrl }
-                                                },
-                                                {
-                                                    type: 'text',
-                                                    text: skillUsed && detectedSkill
-                                                        ? `用户需求：${effectiveMessage}
-
-我使用了【${detectedSkill.name}】技能为用户生成了这张${detectedSkill.category}。
-
-请分析这张设计图，并按以下格式输出：
-
-完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。
-
-【设计方案】
-[简要说明设计思路和整体风格]
-
-【设计特点】
-1. [特点1]
-2. [特点2]
-3. [特点3]
-
-【专业建议】
-[如何使用这个设计，以及可能的优化方向]
-
-这个设计[总结设计如何满足用户需求]。`
-                                                        : `用户需求：${effectiveMessage}
-
-请分析这张设计图，并按以下格式输出：
-
-完成！我已使用 ${modelDisplayName} 为您生成了设计。
-
-【设计方案】
-[简要说明设计思路和整体风格]
-
-【设计特点】
-1. [特点1]
-2. [特点2]
-3. [特点3]
-
-【设计元素】
-- [元素1及其作用]
-- [元素2及其作用]
-- [元素3及其作用]
-
-这个设计[总结设计如何满足用户需求]。`
-                                                }
-                                            ]
-                                        }
-                                    ],
-                                    max_tokens: 500
-                                })
-                            })
-
-                            if (summaryResponse.ok) {
-                                const summaryResult = await summaryResponse.json()
-                                const summaryContent = summaryResult.choices?.[0]?.message?.content
-                                if (summaryContent) {
-                                    summary = summaryContent
+                                if (summaryResponse.ok) {
+                                    const res = await summaryResponse.json()
+                                    if (res.choices?.[0]?.message?.content) summary = res.choices[0].message.content
                                 }
-                            }
-                        } catch (e) {
-                            console.error('[StreamChat] Image summary error:', e)
+                            } catch (e) { console.error('Summary error', e) }
                         }
+                        if (!summary) summary = baseSummary
                     }
 
                     await prisma.message.create({
@@ -942,30 +1238,22 @@ export async function POST(request: NextRequest) {
                             content: summary,
                             type: skillOutputType === 'video' ? 'video' : 'image',
                             metadata: JSON.stringify({
-                                images: imageUrl ? [imageUrl] : [],
-                                video: videoUrl,
-                                model3d: modelUrl,
+                                images: allImageUrls,
+                                video: allVideoUrls[0],
+                                model3d: allModelUrls[0],
+                                productList: generatedResults.map(r => r.product),
                                 agent: 'lumen',
                                 model: generationModel,
-                                outputType: skillOutputType,
-                                autoSelected: autoModelSelection,
-                                skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null,
-                                skillName: skillUsed && detectedSkill ? detectedSkill.name : null
+                                outputType: skillOutputType
                             })
                         }
                     })
 
-                    // 安全发送完成事件（防止 controller 已关闭）
                     safeSend('step', {
                         step: 'complete',
                         content: summary,
-                        imageUrl: imageUrl || undefined,
-                        videoUrl: videoUrl || undefined,
-                        modelUrl: modelUrl || undefined,
-                        title: skillUsed && detectedSkill ? `${detectedSkill.icon} ${detectedSkill.name}` : '设计完成',
-                        modelName: modelDisplayName,
-                        projectId: projectId,
-                        skillUsed: skillUsed && detectedSkill ? detectedSkill.id : undefined
+                        images: allImageUrls,
+                        isCollapsible: false
                     })
 
                     safeSend('done', { success: true, projectId })
@@ -979,246 +1267,7 @@ export async function POST(request: NextRequest) {
                 }
                 // ========== 快速模式结束 ==========
 
-                // ========== 深度思考模式：多智能体分析 ==========
-
-                // Step 1: Thinking - Initial understanding
-                const thinkingContent = hasImages
-                    ? `我正在分析您上传的 ${images.length} 张图片${message ? `，并理解您的需求："${message}"` : '的设计风格'}`
-                    : `我需要先了解"${effectiveMessage}"的设计需求。`
-
-                controller.enqueue(sendEvent('step', {
-                    step: 'thinking',
-                    title: '理解需求中...',
-                    content: thinkingContent,
-                    isCollapsible: true,
-                    isExpanded: true
-                }))
-
-                // Step 2: Call AI for analysis with context awareness
-                let analysis: {
-                    agent: string;
-                    category: string;
-                    understanding: string;
-                    needsClarification?: boolean;
-                    clarificationQuestions?: string[];
-                } = {
-                    agent: 'lumen',
-                    category: '设计稿',
-                    understanding: hasImages
-                        ? `我已收到您上传的图片，正在分析其设计风格和特点...`
-                        : `我已收到您的需求，准备进行深入分析...`
-                }
-
-                // If images are provided, use Qwen-VL for vision analysis
-                if (hasImages && images.length > 0) {
-                    try {
-                        // Use Coco's system prompt from personas-v3
-                        const cocoPersona = AGENT_PERSONAS.coco
-                        const entryPrompt = `${cocoPersona.systemPrompt}
-
-当前用户请求：${message}
-上下文：用户上传了 ${images.length} 张图片作为参考。
-
-请简洁分析并返回 JSON 格式：
-{
-  "agent": "识别应接手的专家 (vireo/lumen/poster/ipman/cameron)",
-  "category": "设计类别",
-  "understanding": "简洁的理解（1-2句话）"
-}`
-
-                        // Build multi-turn messages
-                        const structuralMessages: any[] = []
-
-                        // Add historical context
-                        chatHistory.forEach(h => {
-                            structuralMessages.push({
-                                role: h.role,
-                                content: h.content
-                            })
-                        })
-
-                        // Construct current message with images
-                        const currentContent: any[] = []
-                        for (let i = 0; i < Math.min(images.length, 3); i++) {
-                            currentContent.push({
-                                type: 'image_url',
-                                image_url: { url: images[i] }
-                            })
-                        }
-                        currentContent.push({
-                            type: 'text',
-                            text: entryPrompt
-                        })
-
-                        structuralMessages.push({
-                            role: 'user',
-                            content: currentContent
-                        })
-
-                        const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                        const visionResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${apiKey}`,
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                messages: structuralMessages,
-                                max_tokens: 800
-                            })
-                        })
-
-                        if (visionResponse.ok) {
-                            const visionResult = await visionResponse.json()
-                            const content = visionResult.choices?.[0]?.message?.content
-                            if (content) {
-                                const jsonMatch = content.match(/\{[\s\S]*\}/)
-                                if (jsonMatch) {
-                                    try {
-                                        const parsed = JSON.parse(jsonMatch[0])
-                                        analysis = { ...analysis, ...parsed }
-                                    } catch (e) {
-                                        console.log('[StreamChat] Failed to parse vision analysis')
-                                        analysis.understanding = content.substring(0, 300)
-                                    }
-                                } else {
-                                    analysis.understanding = content.substring(0, 300)
-                                }
-                            }
-                        }
-                    } catch (e) {
-                        console.error('[StreamChat] Vision analysis error:', e)
-                    }
-                } else {
-                    // Text-only analysis with context awareness
-                    try {
-                        const cocoPersona = AGENT_PERSONAS.coco
-                        const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-
-                        // 构建包含历史对话的消息
-                        const messages = [
-                            {
-                                role: 'system',
-                                content: `${cocoPersona.systemPrompt}
-
-你需要判断用户需求是否明确。如果需求不明确，返回 needsClarification: true 并提供澄清问题。
-
-判断标准：
-- 明确：用户提供了具体的主题、风格、元素等信息
-- 不明确：用户只说"设计一张海报"、"做个Logo"等笼统描述
-
-返回 JSON 格式：
-{
-  "needsClarification": true/false,
-  "agent": "lumen|cameron|vireo|poster|ipman",
-  "category": "设计类别",
-  "understanding": "对需求的理解",
-  "clarificationQuestions": ["问题1", "问题2", ...] // 仅当 needsClarification 为 true 时
-}`
-                            }
-                        ]
-
-                        // 添加历史对话
-                        chatHistory.forEach(h => {
-                            messages.push({
-                                role: h.role,
-                                content: h.content || ''
-                            })
-                        })
-
-                        // 添加当前用户消息
-                        messages.push({
-                            role: 'user',
-                            content: effectiveMessage
-                        })
-
-                        const analysisResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${apiKey}`,
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
-                                input: { messages },
-                                parameters: { result_format: 'message' }
-                            })
-                        })
-
-                        if (analysisResponse.ok) {
-                            const result = await analysisResponse.json()
-                            const content = result.output?.choices?.[0]?.message?.content
-                            if (content) {
-                                const jsonMatch = content.match(/\{[\s\S]*\}/)
-                                if (jsonMatch) {
-                                    try {
-                                        analysis = { ...analysis, ...JSON.parse(jsonMatch[0]) }
-                                    } catch (e) {
-                                        console.log('[StreamChat] Failed to parse AI analysis')
-                                    }
-                                }
-                            }
-                        }
-                    } catch (e) {
-                        console.error('[StreamChat] Text analysis error:', e)
-                    }
-                }
-
-                // Save reasoning message
-                await prisma.message.create({
-                    data: {
-                        projectId,
-                        role: 'agent',
-                        content: analysis.understanding,
-                        type: 'reasoning',
-                        metadata: JSON.stringify({ agent: 'coco', category: analysis.category })
-                    }
-                })
-
-                // Step 3: Understanding & Handoff
-                controller.enqueue(sendEvent('step', {
-                    step: 'understanding',
-                    title: '前台受理结论',
-                    content: analysis.understanding
-                }))
-
-                // 如果需要澄清，返回澄清问题而不是生成图片
-                if (analysis.needsClarification && analysis.clarificationQuestions && analysis.clarificationQuestions.length > 0) {
-                    const clarificationContent = `我来为您设计一张${analysis.category}。为了创作出最符合您需求的${analysis.category}，我需要了解一些关键信息：
-
-请告诉我：
-
-${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
-
-请提供这些信息，我将为您创作一张专业的${analysis.category}！`
-
-                    await prisma.message.create({
-                        data: {
-                            projectId,
-                            role: 'agent',
-                            content: clarificationContent,
-                            type: 'text',
-                            metadata: JSON.stringify({
-                                agent: 'coco',
-                                category: analysis.category,
-                                needsClarification: true
-                            })
-                        }
-                    })
-
-                    controller.enqueue(sendEvent('step', {
-                        step: 'complete',
-                        content: clarificationContent,
-                        title: '需求澄清',
-                        projectId: projectId
-                    }))
-
-                    controller.enqueue(sendEvent('done', { success: true, projectId }))
-                    controller.close()
-                    return
-                }
-
+                // ========== 阶段 3: 深度执行（思考模式专属） ==========
                 const specialistName = analysis.agent === 'vireo' ? '品牌专家 Vireo' :
                     analysis.agent === 'poster' ? '海报专家 Poster' :
                         analysis.agent === 'ipman' ? '角色专家 IPMan' :
@@ -1292,17 +1341,88 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                     }
                 }
 
-                // Step 4: 准备生成参数（但先不发送"生成中"消息）
+                // Step 4: 制定专业设计策略
+                let designStrategy = ''
+                try {
+                    const persona = AGENT_PERSONAS[analysis.agent as keyof typeof AGENT_PERSONAS] || AGENT_PERSONAS.lumen
+
+                    controller.enqueue(sendEvent('step', {
+                        step: 'thinking',
+                        title: `${specialistName} 制定策略`,
+                        content: `正在为您制定专业的${analysis.category}设计策略...`,
+                        isLoading: true
+                    }))
+
+                    const strategyResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
+                            input: {
+                                messages: [
+                                    { role: 'system', content: `${persona.systemPrompt}\n\n请针对用户需求制定一个详细的设计策略。说明你将如何构思、运用哪些元素、色彩和布局。用2-3句话总结。` },
+                                    { role: 'user', content: `用户需求: ${effectiveMessage}${hasImages ? '（参考了上传图片）' : ''}` }
+                                ]
+                            },
+                            parameters: { result_format: 'message', max_tokens: 400 }
+                        })
+                    })
+
+                    if (strategyResponse.ok) {
+                        const result = await strategyResponse.json()
+                        const content = result.output?.choices?.[0]?.message?.content
+                        if (content) {
+                            designStrategy = content
+                            controller.enqueue(sendEvent('step', {
+                                step: 'understanding',
+                                title: '设计策略',
+                                content: designStrategy
+                            }))
+
+                            // 保存策略消息
+                            await prisma.message.create({
+                                data: {
+                                    projectId,
+                                    role: 'agent',
+                                    content: designStrategy,
+                                    type: 'reasoning',
+                                    metadata: JSON.stringify({ agent: analysis.agent })
+                                }
+                            })
+                        }
+                    }
+                } catch (e) {
+                    console.error('[StreamChat] Strategy generation error:', e)
+                }
+
+                // Step 5: 准备生成参数（但先不发送"生成中"消息）
                 const negativeConstraints = "NO watermark, NO distorted elements."
 
-                // 如果有搜索到的图片，使用它们作为参考
+                // 🔥 如果有搜索到的图片或历史图片，使用它们作为参考
                 const referenceImages = hasImages
                     ? images.slice(0, 3)
-                    : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined)
+                    : (historyImages.length > 0 ? historyImages.slice(0, 3)
+                        : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined))
 
-                const finalPrompt = (hasImages || searchImages.length > 0)
-                    ? `Professional ${analysis.category}. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
-                    : `Professional ${analysis.category}. ${effectiveMessage}. ${negativeConstraints}`
+                const hasReferenceImages = hasImages || historyImages.length > 0 || searchImages.length > 0
+                const basePrompt = designStrategy || effectiveMessage
+
+                // 🔥 如果检测到具体产品（如 T恤、包装等），使用实物模型（Mockup）模板
+                // 结合 AI 识别结果和白名单兜底
+                const physicalProducts = ['t-shirt', 't恤', '衣服', 'packaging', '包装', 'bottle', '瓶子', 'cup', '杯子', 'poster', '海报', 'bag', '袋子', 'book', '书', 'mobile', '手机', 'screen', '屏幕', 'mockup']
+                const categoryLower = (analysis.category || '').toLowerCase()
+                const isPhysicalProduct = analysis.isPhysicalMockup || physicalProducts.some(p => categoryLower.includes(p))
+
+                let finalPrompt = ''
+                if (hasReferenceImages) {
+                    finalPrompt = isPhysicalProduct
+                        ? `A professional high-quality product mockup of a ${analysis.category}, featuring a design based on: ${basePrompt}. The design should follow the style of the reference images. Realistic textures, studio lighting, highly detailed.`
+                        : `Professional ${analysis.category}. Target: ${basePrompt}. Style: similar to reference images. ${negativeConstraints}`
+                } else {
+                    finalPrompt = isPhysicalProduct
+                        ? `A professional high-quality product mockup of a ${analysis.category}, featuring a design based on: ${basePrompt}. Realistic textures, studio lighting, highly detailed.`
+                        : `Professional ${analysis.category}. ${basePrompt}. ${negativeConstraints}`
+                }
 
                 const deepThinkingModel = finalModelId || 'gemini-2.5-flash-image'
 

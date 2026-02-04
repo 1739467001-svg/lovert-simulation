@@ -97,15 +97,15 @@ export async function POST(request: NextRequest) {
 Analyze these reference images in detail for design generation:
 1. Visual Style: What is the overall aesthetic, mood, and artistic style?
 2. Color Palette: What colors are dominant? What is the color scheme?
-3. Composition: How are elements arranged? What is the layout structure?
-4. Key Elements: What are the most important visual elements?
-5. Typography: If text is present, what fonts and text styles are used?
-6. Design Patterns: What design patterns or motifs are visible?
+3. Composition: How is the space used? (Do not describe the specific objects)
+4. Stylistic Elements: Describe the lines, textures, and artistic techniques used.
+5. Typography: If text is present, describe the *style* of the font (bold, serif, etc.) without focusing on the specific letters.
+6. Design Patterns: Abstract design patterns or motifs.
 7. Technical Details: Resolution, quality, lighting, perspective, etc.
 
-User's Request: ${prompt}
-
-Provide a detailed analysis that will help generate an image that matches the reference style and user requirements.`
+Provide a detailed analysis strictly focusing on the **visual style, colors, and composition**. 
+CRITICAL: Do **NOT** describe the specific subject matter content (e.g., do not say "features a cat" or "shows a letter M"). Describe the *shapes* and *visual approach* instead.
+Do NOT provide suggestions on what to generate.`
 
             try {
                 const visionResult = await visionAI.analyze({
@@ -130,12 +130,19 @@ Provide a detailed analysis that will help generate an image that matches the re
 
         // 如果有图片理解结果，将其融入提示词
         if (imageUnderstanding) {
-            enhancedPrompt = `${prompt}
+            enhancedPrompt = `
+USER REQUEST (Subject to Generate):
+${prompt}
 
-REFERENCE IMAGE ANALYSIS:
+STYLE REFERENCE (Visual Style Only):
 ${imageUnderstanding}
 
-IMPORTANT: Generate an image that incorporates the style, colors, composition, and design elements from the reference images while fulfilling the user's specific requirements.`
+INSTRUCTIONS:
+1. PRIMARY GOAL: Generate the SUBJECT defined in "USER REQUEST".
+2. VISUAL STYLE: Apply the aesthetic style described in "STYLE REFERENCE" to your subject.
+3. CONTENT SEPARATION: The "STYLE REFERENCE" describes the *look*, not the *content*. 
+   - If User Request is "T-shirt" and Style Reference describes "geometric logo", generate a T-shirt *featuring* that geometric logo style.
+   - Do NOT just generate the reference image content again.`
         }
 
         // Strategy: Only add generic agent styles if the prompt doesn't already 

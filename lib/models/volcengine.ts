@@ -79,7 +79,8 @@ export class VolcengineProvider implements ModelProvider {
             tools: options.tools || [
                 {
                     type: 'web_search',
-                    max_keyword: 3
+                    max_keyword: 3,
+                    sources: ['douyin', 'moji', 'toutiao']
                 }
             ],
             stream: options.stream !== false

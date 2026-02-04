@@ -31,7 +31,7 @@ export class AlibabaProvider implements ModelProvider {
                     const imageUrl = await this.editImage(options.referenceImages, prompt);
                     return {
                         imageUrl,
-                        model: modelName || (process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201'),
+                        model: modelName || (process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max'),
                         provider: 'Alibaba Cloud',
                         generationTime: Date.now() - startTime,
                         revisedPrompt: prompt
@@ -63,7 +63,7 @@ export class AlibabaProvider implements ModelProvider {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max-0201',  // 最新版本
+                model: (options as any).model || process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max',
                 input: {
                     messages: [
                         {
@@ -104,7 +104,7 @@ export class AlibabaProvider implements ModelProvider {
 
         return {
             imageUrl,
-            model: process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max-0201',
+            model: (options as any).model || process.env.ALIBABA_MODEL_IMAGE_QWEN || 'qwen-image-max',
             provider: 'Alibaba Cloud',
             generationTime: Date.now() - startTime,
             revisedPrompt: result.output?.results?.[0]?.revised_prompt || prompt
@@ -405,7 +405,7 @@ export class AlibabaProvider implements ModelProvider {
         const apiUrl = `${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`
 
         console.log('[阿里云 editImage] 🌐 API地址:', apiUrl)
-        console.log('[阿里云 editImage] 🤖 使用模型:', process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201')
+        console.log('[阿里云 editImage] 🤖 使用模型:', process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max')
         console.log('[阿里云 editImage] 🚀 发送请求...')
 
         const response = await fetch(apiUrl, {
@@ -416,7 +416,7 @@ export class AlibabaProvider implements ModelProvider {
                 // Note: NOT using X-DashScope-Async header - sync mode
             },
             body: JSON.stringify({
-                model: process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max-0201',  // 最新版本
+                model: process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max',  // 最新版本
                 input: {
                     messages: [
                         {
