@@ -285,14 +285,6 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
 
     return (
         <aside className="fixed left-4 top-1/2 -translate-y-1/2 w-12 bg-white rounded-2xl shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-gray-100 flex flex-col items-center py-2 gap-1 h-auto pointer-events-auto z-[60]">
-            {/* Layers Toggle */}
-            <ToolbarButton
-                icon={Layers}
-                label="图层"
-                active={isLayersOpen}
-                onClick={onToggleLayers || (() => { })}
-            />
-            <div className="w-6 h-px bg-gray-100 my-0.5" />
 
             {/* Select Tool with Submenu */}
             <ToolbarButtonWithMenu

@@ -135,7 +135,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
     if (!isOpen) return null;
 
     return (
-        <div className={`w-[240px] bg-white border-r border-gray-200 flex flex-col h-full ${className}`}>
+        <div className={`w-[260px] bg-white flex flex-col h-full ${className}`}>
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
                 <div className="flex items-center gap-2">

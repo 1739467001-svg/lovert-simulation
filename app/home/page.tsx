@@ -25,8 +25,13 @@ import {
     Star,
     Paintbrush,
     ShoppingBag,
-    Video
+    Video,
+    Loader2
 } from "lucide-react"
+import { AgentDropdown } from "@/components/agent/agent-dropdown"
+import { ModeToggles } from "@/components/agent/mode-toggles"
+import { useAgentStore } from "@/lib/store/agent-store"
+import { Tooltip } from "@/components/ui/tooltip"
 
 // Model options
 const MODELS = {
@@ -70,9 +75,11 @@ export default function HomePage() {
     const [modelTab, setModelTab] = useState<'Image' | 'Video' | '3D'>('Image')
     const [selectedModel, setSelectedModel] = useState(MODELS.Image[0])
     const [autoMode, setAutoMode] = useState(true)
-    const [uploadedFile, setUploadedFile] = useState<{ name: string; preview: string } | null>(null)
+    const [uploadedFile, setUploadedFile] = useState<{ name: string; preview: string; base64?: string } | null>(null)
     const [placeholderText, setPlaceholderText] = useState("")
     const [placeholderIndex, setPlaceholderIndex] = useState(0)
+
+    const { thinkingMode, networkMode } = useAgentStore()
 
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(false)
@@ -145,7 +152,12 @@ export default function HomePage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     title: title,
-                    content: { prompt } // Store full prompt in content
+                    content: { prompt }, // Store full prompt in content
+                    metadata: JSON.stringify({
+                        thinkingMode,
+                        networkMode,
+                        uploadedFile: uploadedFile ? { name: uploadedFile.name, preview: uploadedFile.preview } : null
+                    })
                 })
             })
             const data = await res.json()
@@ -223,19 +235,9 @@ export default function HomePage() {
                     </div>
                 </header>
 
-                {/* Top Banner */}
-                <div className="bg-gradient-to-r from-orange-50 to-orange-100 py-2.5 px-4 text-center text-sm">
-                    <span className="inline-flex items-center gap-2">
-                        <span className="bg-orange-500 text-white text-[10px] font-bold px-2 py-0.5 rounded">NEW</span>
-                        <span className="text-gray-700">立即升级，畅享 Nano Banana Pro，最高立减 50%！</span>
-                        <Link href="#" className="text-orange-500 font-medium hover:underline flex items-center gap-1">
-                            立即升级 <ChevronRight className="w-3 h-3" />
-                        </Link>
-                    </span>
-                </div>
 
                 {/* Hero Section */}
-                <div className="flex-1 flex flex-col items-center justify-center px-8 pb-32">
+                <div className="flex-1 flex flex-col items-center pt-24 px-8 pb-32">
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -266,35 +268,41 @@ export default function HomePage() {
                                 {/* Bottom Row - Paperclip on left, icons on right */}
                                 <div className="flex items-center justify-between mt-3">
                                     {/* Left side - Upload button + file preview */}
-                                    <div className="flex items-center gap-3">
-                                        <label className="text-gray-400 hover:text-gray-600 cursor-pointer transition-colors">
-                                            <Paperclip className="w-[18px] h-[18px]" />
-                                            <input
-                                                type="file"
-                                                className="hidden"
-                                                accept="image/*"
-                                                onChange={(e) => {
-                                                    const file = e.target.files?.[0]
-                                                    if (file) {
-                                                        const reader = new FileReader()
-                                                        reader.onload = (ev) => {
-                                                            setUploadedFile({
-                                                                name: file.name,
-                                                                preview: ev.target?.result as string
-                                                            })
+                                    <div className="flex items-center gap-2">
+                                        <Tooltip content="添加图片" side="top">
+                                            <label className="w-8 h-8 text-gray-400 hover:text-gray-600 rounded-full flex items-center justify-center transition-colors hover:bg-gray-50 cursor-pointer">
+                                                <Paperclip className="w-[18px] h-[18px]" />
+                                                <input
+                                                    type="file"
+                                                    className="hidden"
+                                                    accept="image/*"
+                                                    onChange={(e) => {
+                                                        const file = e.target.files?.[0]
+                                                        if (file) {
+                                                            const reader = new FileReader()
+                                                            reader.onload = (ev) => {
+                                                                setUploadedFile({
+                                                                    name: file.name,
+                                                                    preview: ev.target?.result as string,
+                                                                    base64: ev.target?.result as string
+                                                                })
+                                                            }
+                                                            reader.readAsDataURL(file)
                                                         }
-                                                        reader.readAsDataURL(file)
-                                                    }
-                                                }}
-                                            />
-                                        </label>
+                                                    }}
+                                                />
+                                            </label>
+                                        </Tooltip>
+
+                                        <AgentDropdown />
+
                                         {uploadedFile && (
-                                            <div className="flex items-center gap-2 bg-gray-50 px-2 py-1 rounded-lg">
+                                            <div className="flex items-center gap-2 bg-gray-50 px-2 py-1 rounded-lg border border-gray-100">
                                                 <img src={uploadedFile.preview} alt="Preview" className="w-6 h-6 rounded object-cover" />
                                                 <span className="text-xs text-gray-500 max-w-[80px] truncate">{uploadedFile.name}</span>
                                                 <button
                                                     onClick={() => setUploadedFile(null)}
-                                                    className="text-gray-400 hover:text-gray-600 text-sm"
+                                                    className="text-gray-400 hover:text-gray-600 text-sm leading-none"
                                                 >
                                                     ×
                                                 </button>
@@ -303,29 +311,27 @@ export default function HomePage() {
                                     </div>
 
                                     {/* Right side - Action icons */}
-                                    <div className="flex items-center gap-2">
-                                        <button className="w-8 h-8 text-gray-400 hover:text-gray-600 rounded-full flex items-center justify-center transition-colors hover:bg-gray-50">
-                                            <MapPin className="w-[18px] h-[18px]" />
-                                        </button>
-                                        <button className="w-8 h-8 text-gray-400 hover:text-gray-600 rounded-full flex items-center justify-center transition-colors hover:bg-gray-50">
-                                            <Zap className="w-[18px] h-[18px]" />
-                                        </button>
-                                        <button className="w-8 h-8 text-gray-400 hover:text-gray-600 rounded-full flex items-center justify-center transition-colors hover:bg-gray-50">
-                                            <Globe className="w-[18px] h-[18px]" />
-                                        </button>
-                                        <button
-                                            onClick={() => setShowModelPicker(!showModelPicker)}
-                                            className="w-8 h-8 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center hover:bg-blue-100 transition-colors"
-                                        >
-                                            <Box className="w-[18px] h-[18px]" />
-                                        </button>
-                                        <button
-                                            onClick={handleSubmit}
-                                            disabled={!prompt.trim() || isLoading}
-                                            className="w-8 h-8 bg-gray-100 hover:bg-gray-200 disabled:bg-gray-100 disabled:cursor-not-allowed rounded-full flex items-center justify-center transition-colors"
-                                        >
-                                            {isLoading ? <div className="w-3 h-3 border-2 border-gray-400/30 border-t-gray-600 rounded-full animate-spin" /> : <ArrowUp className="w-[18px] h-[18px] text-gray-600" />}
-                                        </button>
+                                    <div className="flex items-center gap-1">
+                                        <ModeToggles side="bottom" />
+
+                                        <div className="w-px h-4 bg-gray-200 mx-1" />
+
+                                        <Tooltip content="发送" side="top">
+                                            <button
+                                                onClick={handleSubmit}
+                                                disabled={(!prompt.trim() && !uploadedFile) || isLoading}
+                                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${(!prompt.trim() && !uploadedFile) || isLoading
+                                                    ? 'bg-gray-100 text-gray-300 cursor-not-allowed'
+                                                    : 'bg-black text-white hover:bg-gray-800 shadow-md transform hover:scale-105'
+                                                    }`}
+                                            >
+                                                {isLoading ? (
+                                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                                ) : (
+                                                    <ArrowUp className="w-4 h-4" strokeWidth={2.5} />
+                                                )}
+                                            </button>
+                                        </Tooltip>
                                     </div>
                                 </div>
                             </div>

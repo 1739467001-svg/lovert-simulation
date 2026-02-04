@@ -72,28 +72,27 @@ export default function CanvasPage() {
 
     return (
         <div className="flex w-screen h-screen overflow-hidden bg-[#F5F5F5]">
-            {/* Left Toolbar - Floating (visual only, still occupies space for now to avoid layout shift issues with LayerPanel) 
-                Actually, let's make it transparent so the child can define its own shape. 
-            */}
-            <div className="flex-none z-50 h-full pointer-events-none">
-                <LeftToolbar
-                    isLayersOpen={isLayerPanelOpen}
-                    onToggleLayers={() => setIsLayerPanelOpen(!isLayerPanelOpen)}
-                />
-            </div>
-
-            {/* Layer Panel - Collapsible Column */}
+            {/* Layer Panel - Slides in from left, pushes content */}
             <div
-                style={{ width: isLayerPanelOpen ? 240 : 0, opacity: isLayerPanelOpen ? 1 : 0 }}
-                className={`flex-none h-full z-40 bg-white border-r transition-all duration-300 ease-in-out overflow-hidden`}
+                style={{ 
+                    width: isLayerPanelOpen ? 260 : 0,
+                }}
+                className="flex-none h-full z-40 bg-white border-r border-gray-200 transition-all duration-300 ease-in-out overflow-hidden"
             >
-                <div className="w-[240px] h-full">
+                <div className="w-[260px] h-full">
                     <LayerPanel isOpen={isLayerPanelOpen} onClose={() => setIsLayerPanelOpen(false)} />
                 </div>
             </div>
 
-            {/* Main Content Area (Canvas + Overlays) */}
-            <div className="flex-1 relative h-full min-w-0">
+            {/* Main Content Area - Gets pushed right when layer panel opens */}
+            <div className="flex-1 relative h-full min-w-0 transition-all duration-300 ease-in-out">
+                {/* Left Toolbar - Floating, always visible */}
+                <div className="absolute left-4 top-1/2 -translate-y-1/2 z-50 pointer-events-none">
+                    <LeftToolbar
+                        isLayersOpen={isLayerPanelOpen}
+                        onToggleLayers={() => setIsLayerPanelOpen(!isLayerPanelOpen)}
+                    />
+                </div>
                 {/* Canvas Layers - Background */}
                 <div className="absolute inset-0 z-0">
                     <ChatCanvas imageUrl={null} />
@@ -118,6 +117,26 @@ export default function CanvasPage() {
 
                 {/* Keyboard Shortcuts Panel - Floating button */}
                 <KeyboardShortcutsPanel />
+
+                {/* Layer Toggle Button - Bottom Left */}
+                <button
+                    onClick={() => setIsLayerPanelOpen(!isLayerPanelOpen)}
+                    className={`fixed left-6 bottom-6 w-12 h-12 rounded-xl shadow-[0_2px_12px_rgba(0,0,0,0.08)] flex items-center justify-center transition-all z-50 group hover:scale-105
+                        ${isLayerPanelOpen ? 'bg-black text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}
+                    `}
+                    title="图层"
+                >
+                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                        <polyline points="2 17 12 22 22 17"></polyline>
+                        <polyline points="2 12 12 17 22 12"></polyline>
+                    </svg>
+                    
+                    {/* Tooltip */}
+                    <span className="absolute left-full ml-3 bg-black text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none shadow-xl">
+                        图层面板
+                    </span>
+                </button>
             </div>
         </div>
     )

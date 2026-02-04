@@ -306,3 +306,8 @@ body {
 .prose td {
   @apply p-2 border border-gray-200;
 }
+
+/* 隐藏 Next.js 开发工具 portal */
+nextjs-portal {
+  display: none !important;
+}
