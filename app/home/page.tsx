@@ -34,11 +34,12 @@ import { useAgentStore } from "@/lib/store/agent-store"
 import { Tooltip } from "@/components/ui/tooltip"
 
 // Model options
+// Model options
 const MODELS = {
     Image: [
-        { id: 'nano-banana-pro', name: 'Nano Banana Pro', desc: "Google's latest image generation model.", time: '20s', icon: '🍌' },
-        { id: 'gpt-image-1.5', name: 'GPT Image 1.5', desc: "OpenAI's most advanced image model.", time: '120s', icon: '🤖' },
-        { id: 'flux-2-max', name: 'Flux.2 Max', desc: "BFL's image generation model", time: '10s', icon: '⚡' },
+        { id: 'gemini-2.5-flash-image', name: 'Gemini 3 Pro Image', desc: "Google's latest image generation model.", time: '15s', icon: '✨' },
+        { id: 'qwen-max', name: 'Qwen Image Max', desc: "Alibaba's advanced image model.", time: '25s', icon: '🤖' },
+        { id: 'zaiwen-seedream', name: 'Seedream 4.0 Pro', desc: "Cinema-grade visual effects.", time: '20s', icon: '🎨' },
     ],
     Video: [
         { id: 'kling-pro', name: 'Kling Pro', desc: "High quality video generation", time: '60s', icon: '🎬' },
@@ -50,7 +51,7 @@ const MODELS = {
 
 // Category chips with icon components
 const CATEGORIES = [
-    { id: 'nano-banana', label: 'Nano Banana Pro', icon: Banana },
+    { id: 'gemini-2.5-flash-image', label: 'Gemini 3 Pro', icon: Star },
     { id: 'design', label: 'Design', icon: Palette },
     { id: 'branding', label: 'Branding', icon: Star },
     { id: 'illustration', label: 'Illustration', icon: Paintbrush },
@@ -70,7 +71,7 @@ const PLACEHOLDER_TEXTS = [
 
 export default function HomePage() {
     const [prompt, setPrompt] = useState("")
-    const [selectedCategory, setSelectedCategory] = useState('nano-banana')
+    const [selectedCategory, setSelectedCategory] = useState('gemini-2.5-flash-image')
     const [showModelPicker, setShowModelPicker] = useState(false)
     const [modelTab, setModelTab] = useState<'Image' | 'Video' | '3D'>('Image')
     const [selectedModel, setSelectedModel] = useState(MODELS.Image[0])
@@ -163,7 +164,9 @@ export default function HomePage() {
             const data = await res.json()
             if (data.id) {
                 // Open in new tab with prompt as query parameter
-                window.open(`/canvas/${data.id}?prompt=${encodeURIComponent(prompt)}`, '_blank')
+                // 🔥 Also pass the selected model
+                const modelParam = selectedModel.id ? `&model=${selectedModel.id}` : ''
+                window.open(`/canvas/${data.id}?prompt=${encodeURIComponent(prompt)}${modelParam}`, '_blank')
                 // Clear the input
                 setPrompt("")
             }

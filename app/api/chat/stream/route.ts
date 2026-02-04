@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
             }
 
             try {
-                const { message, projectId, modelId, thinkingMode, images, networkMode, autoModelSelection } = await request.json()
+                const { message, projectId, modelId, thinkingMode, images, networkMode, autoModelSelection, sessionId } = await request.json()
 
                 // Allow empty message if images are provided
                 if ((!message && (!images || images.length === 0)) || !projectId) {
@@ -67,32 +67,87 @@ export async function POST(request: NextRequest) {
                 }
 
                 // Fetch previous messages for context
-                const previousMessages = await prisma.message.findMany({
+                const allProjectMessages = await prisma.message.findMany({
                     where: { projectId },
                     orderBy: { createdAt: 'desc' },
-                    take: 15
+                    take: 50 // Fetch more to allow for filtering
                 })
 
-                // Format history for context
-                const chatHistory = previousMessages.reverse().map(msg => ({
-                    role: msg.role === 'user' ? 'user' : 'assistant',
-                    content: msg.content
-                }))
+                // Filter by sessionId if provided
+                let previousMessages = allProjectMessages
+                if (sessionId) {
+                    previousMessages = allProjectMessages.filter(msg => {
+                        try {
+                            const meta = JSON.parse(msg.metadata || '{}')
+                            return meta.sessionId === sessionId
+                        } catch (e) { return false }
+                    })
+                }
 
-                // 🔥 Extract images from history for reference (最近的用户上传图片)
-                const historyImages: string[] = []
-                for (const msg of previousMessages) {
-                    if (msg.role === 'user' && msg.metadata) {
+                // Limit to 15 for context after filtering
+                previousMessages = previousMessages.slice(0, 15)
+
+                // Filter by sessionId if provided
+                let previousMessages = allProjectMessages
+                if (sessionId) {
+                    previousMessages = allProjectMessages.filter(msg => {
+                        try {
+                            const meta = JSON.parse(msg.metadata || '{}')
+                            return meta.sessionId === sessionId
+                        } catch (e) { return false }
+                    })
+                }
+
+                // Limit to 15 for context after filtering
+                previousMessages = previousMessages.slice(0, 15)
+
+                // Format history for context - include image generation details for context continuity
+                const chatHistory = previousMessages.reverse().map(msg => {
+                    let content = msg.content || ''
+
+                    // 🔥 For assistant messages with generated images, add context about what was generated
+                    if (msg.role === 'agent' && msg.metadata) {
                         try {
                             const meta = JSON.parse(msg.metadata)
-                            if (meta.images && Array.isArray(meta.images)) {
+                            if (meta.images && meta.images.length > 0) {
+                                // Add image generation context
+                                const imageCount = meta.images.length
+                                const imageInfo = imageCount > 1
+                                    ? `[已生成 ${imageCount} 张图片]`
+                                    : '[已生成 1 张图片]'
+                                content = `${content} ${imageInfo}`
+                            }
+                            if (meta.imageIndex && meta.totalImages) {
+                                content = `${content} [第 ${meta.imageIndex}/${meta.totalImages} 张]`
+                            }
+                        } catch (e) { /* ignore parse errors */ }
+                    }
+
+                    return {
+                        role: msg.role === 'user' ? 'user' : 'assistant',
+                        content
+                    }
+                })
+
+                // 🔥 Extract images from history for reference (用户上传图片 + AI生成图片)
+                const historyImages: string[] = []
+                const generatedImages: string[] = [] // AI 生成的图片，用于后续问题上下文
+                for (const msg of previousMessages) {
+                    if (msg.metadata) {
+                        try {
+                            const meta = JSON.parse(msg.metadata)
+                            if (msg.role === 'user' && meta.images && Array.isArray(meta.images)) {
                                 historyImages.push(...meta.images)
-                                if (historyImages.length >= 3) break // 最多取3张
+                            }
+                            // 🔥 Also extract AI-generated images for context continuity
+                            if (msg.role === 'agent' && meta.images && Array.isArray(meta.images)) {
+                                generatedImages.push(...meta.images)
                             }
                         } catch (e) { /* ignore parse error */ }
                     }
+                    if (historyImages.length >= 3 && generatedImages.length >= 5) break
                 }
-                console.log(`[StreamChat] Found ${historyImages.length} images from chat history`)
+                console.log(`[StreamChat] Found ${historyImages.length} user images, ${generatedImages.length} AI-generated images from history`)
 
                 // Save user message
                 await prisma.message.create({
@@ -101,7 +156,10 @@ export async function POST(request: NextRequest) {
                         role: 'user',
                         content: effectiveMessage,
                         type: hasImages ? 'image' : 'text',
-                        metadata: hasImages ? JSON.stringify({ images: images.slice(0, 3) }) : undefined
+                        metadata: JSON.stringify({
+                            images: hasImages ? images.slice(0, 3) : undefined,
+                            sessionId: sessionId
+                        })
                     }
                 })
 
@@ -118,6 +176,8 @@ export async function POST(request: NextRequest) {
                     understanding: string;
                     needsClarification?: boolean;
                     clarificationQuestions?: string[];
+                    imageCount?: number; // Number of images requested (1-10)
+                    sequentialPrompts?: string[]; // 🔥 New: Prompts for each image in sequential generation
                 } = {
                     understanding: '' // Start empty to prevent using placeholder as fallback reply
                 }
@@ -125,26 +185,36 @@ export async function POST(request: NextRequest) {
                 const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
 
                 // 发送初步思考状态
+                const thinkingContent = hasImages
+                    ? `我正在分析您上传的 ${images.length} 张图片${message ? `，并理解您的需求："${message}"` : '的设计风格'}`
+                    : generatedImages.length > 0
+                        ? `正在结合之前生成的 ${generatedImages.length} 张图片来理解您的请求...`
+                        : '正在分析您的请求...'
+
                 controller.enqueue(sendEvent('step', {
                     step: 'thinking',
                     title: '意图识别...',
-                    content: hasImages
-                        ? `我正在分析您上传的 ${images.length} 张图片${message ? `，并理解您的需求："${message}"` : '的设计风格'}`
-                        : '正在分析您的请求...',
+                    content: thinkingContent,
                     isCollapsible: true,
                     isExpanded: true
                 }))
 
                 // 执行意图分类
-                if (hasImages && images.length > 0) {
+                // 🔥 Use vision model if user uploaded images OR if there are AI-generated images in history (for follow-up context)
+                const imagesToAnalyze = hasImages ? images : generatedImages.slice(0, 3)
+                const shouldUseVision = hasImages || (generatedImages.length > 0)
+
+                if (shouldUseVision && imagesToAnalyze.length > 0) {
                     try {
                         const cocoPersona = AGENT_PERSONAS.coco
                         const entryPrompt = `${cocoPersona.systemPrompt}
 
-                        IMPORTANT: Analyze the user's request (and the uploaded images) and classify it into one of three types:
+                        IMPORTANT: Analyze the user's request (and the uploaded/reference images) and classify it into one of three types:
                         1. "general_chat": The user is asking a question, greeting, chatting, OR asking a FOLLOW-UP question about the previous conversation (e.g., "Who are you?", "What did I just ask?", "Explain these images").
                         2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster like this", "Improve this logo").
                         3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
+
+                        🔥 CRITICAL: If the previous assistant message asked a clarification question (like "您是希望我...吗?", "需要我生成...吗?"), and the user's current response is a CONFIRMATION (e.g., "是的", "对", "好的", "是", "好", "确定", "可以", "生成吧", "yes", "ok", "sure"), you MUST classify as "design_generation" and extract the design intent from the PREVIOUS messages and the reference images.
 
                         JSON Output Format:
                         {
@@ -153,16 +223,18 @@ export async function POST(request: NextRequest) {
                         "agent": "lumen|cameron|vireo|poster|ipman" (for design tasks),
                         "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
                         "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
-                        "understanding": "Slightly more detailed understanding (1-2 sentences)",
-                        "clarificationQuestions": ["Question 1", "Question 2"] // Only for needs_clarification
+                        "understanding": "Detailed understanding - for confirmations, extract the full intent from previous context and images",
+                        "clarificationQuestions": ["Question 1", "Question 2"], // Only for needs_clarification
+                        "imageCount": number, (if user specifies how many images to generate, extract the count, max 10)
+                        "sequentialPrompts": ["Prompt 1", "Prompt 2"...] // 🔥 IF user implies a range (e.g. "1-3" -> "1","2","3") or sequence ("A,B,C"), EXPAND the range into individual items. Do NOT generate "-" unless asked.
                         }`
 
                         const structuralMessages: any[] = []
                         chatHistory.forEach(h => { structuralMessages.push({ role: h.role, content: h.content }) })
 
                         const currentContent: any[] = []
-                        for (let i = 0; i < Math.min(images.length, 3); i++) {
-                            currentContent.push({ type: 'image_url', image_url: { url: images[i] } })
+                        for (let i = 0; i < Math.min(imagesToAnalyze.length, 3); i++) {
+                            currentContent.push({ type: 'image_url', image_url: { url: imagesToAnalyze[i] } })
                         }
                         currentContent.push({ type: 'text', text: entryPrompt })
                         structuralMessages.push({ role: 'user', content: currentContent })
@@ -218,6 +290,13 @@ IMPORTANT: Analyze the user's request and classify it into one of three types:
 2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster", "Design a logo").
 3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
 
+🔥 CRITICAL: If the previous assistant message asked a clarification question (like "您是希望我...吗?", "需要我生成...吗?"), and the user's current response is a CONFIRMATION (e.g., "是的", "对", "好的", "是", "好", "确定", "可以", "生成吧", "yes", "ok", "sure", "generate"), you MUST classify as "design_generation" and extract the design intent from the PREVIOUS messages.
+
+Example: If assistant asked "您是希望我根据已有风格生成数字3的同系列设计吗?" and user says "是的", you should:
+- type: "design_generation"
+- understanding: Extract from previous context (e.g., "生成数字3的玻璃材质设计")
+- agent: appropriate agent based on previous context
+
 JSON Output Format:
 {
     "type": "general_chat" | "needs_clarification" | "design_generation",
@@ -225,8 +304,10 @@ JSON Output Format:
     "agent": "lumen|cameron|vireo|poster|ipman"(for design tasks),
     "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
     "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
-    "understanding": "summary of request",
-    "clarificationQuestions": ["Question 1", "Question 2"] // Only for needs_clarification
+    "understanding": "summary of request - for confirmations, extract the full intent from previous context",
+    "clarificationQuestions": ["Question 1", "Question 2"], // Only for needs_clarification
+    "imageCount": number, (if user specifies how many images to generate, extract the count, max 10)
+    "sequentialPrompts": ["Prompt 1", "Prompt 2"...] // 🔥 IF user implies a range (e.g. "1-3" -> "1","2","3") or sequence ("A,B,C"), EXPAND the range into individual items. Do NOT generate "-" unless asked.
 }
 `
                             }
@@ -281,7 +362,7 @@ JSON Output Format:
                             role: 'agent',
                             content: reply,
                             type: 'text',
-                            metadata: JSON.stringify({ agent: 'coco', category: 'general_chat' })
+                            metadata: JSON.stringify({ agent: 'coco', category: 'general_chat', sessionId: sessionId })
                         }
                     })
 
@@ -312,7 +393,8 @@ JSON Output Format:
                             metadata: JSON.stringify({
                                 agent: 'coco',
                                 category: analysis.category || 'design',
-                                needsClarification: true
+                                needsClarification: true,
+                                sessionId: sessionId
                             })
                         }
                     })
@@ -341,7 +423,7 @@ JSON Output Format:
                             role: 'agent',
                             content: fallbackReply,
                             type: 'text',
-                            metadata: JSON.stringify({ agent: 'coco', category: 'undetermined' })
+                            metadata: JSON.stringify({ agent: 'coco', category: 'undetermined', sessionId: sessionId })
                         }
                     })
 
@@ -364,7 +446,7 @@ JSON Output Format:
                         role: 'agent',
                         content: analysis.understanding,
                         type: 'reasoning',
-                        metadata: JSON.stringify({ agent: 'coco', category: analysis.category || 'design' })
+                        metadata: JSON.stringify({ agent: 'coco', category: analysis.category || 'design', sessionId: sessionId })
                     }
                 })
 
@@ -430,14 +512,11 @@ JSON Output Format:
                                     agent: 'lumen',
                                     error: true,
                                     errorType: 'model_not_configured',
-                                    selectedModel: modelId
+                                    selectedModel: modelId,
+                                    sessionId: sessionId
                                 })
                             }
                         })
-
-                        controller.enqueue(sendEvent('done', { success: false, error: modelCheckError }))
-                        controller.close()
-                        return
                     }
                 }
                 // ========== 模型可用性检查结束 ==========
@@ -1090,12 +1169,26 @@ JSON Output Format:
                         }
                     })
 
-                    // 🔥 Batch Generation Loop
-                    const productsToGenerate = targetProducts.length > 0 ? targetProducts : [null]
-                    const generatedResults: { product: string | null, imageUrl: string, videoUrl: string, modelUrl: string }[] = []
+                    // 🔥 Batch Generation Loop - supports both multiple products AND imageCount
+                    // Priority: targetProducts > imageCount > default (1)
+                    const requestedImageCount = Math.min(Math.max(analysis.imageCount || 1, 1), 10) // Cap at 10
+                    const iterationCount = targetProducts.length > 0 ? targetProducts.length : requestedImageCount
+                    const generatedResults: { product: string | null, imageUrl: string, videoUrl: string, modelUrl: string, imageIndex: number }[] = []
 
-                    for (let i = 0; i < productsToGenerate.length; i++) {
-                        const product = productsToGenerate[i]
+                    // Log multi-image generation intent
+                    if (requestedImageCount > 1 && targetProducts.length === 0) {
+                        console.log(`[StreamChat] Sequential multi-image generation: ${requestedImageCount} images requested`)
+                        safeSend('step', {
+                            step: 'thinking',
+                            title: '多图生成模式',
+                            content: `将为您逐张生成 ${requestedImageCount} 张风格一致的设计`
+                        })
+                    }
+
+                    for (let i = 0; i < iterationCount; i++) {
+                        // For product-based generation, use product name; for imageCount, use index
+                        const product = targetProducts.length > 0 ? targetProducts[i] : null
+                        const isMultiImageMode = targetProducts.length === 0 && requestedImageCount > 1
 
                         // Prepare prompt and status content
                         let currentPrompt = finalPrompt
@@ -1104,7 +1197,14 @@ JSON Output Format:
                         if (product) {
                             // Inject product name into prompt
                             currentPrompt = finalPrompt.replace('User request:', `User request (Design target: ${product}):`)
-                            statusContent = `正在生成 ${product} 设计... (${i + 1}/${productsToGenerate.length})`
+                            statusContent = `正在生成 ${product} 设计... (${i + 1}/${iterationCount})`
+                        } else if (isMultiImageMode) {
+                            // Multi-image generation with consistent style
+                            // 🔥 Check for sequential prompts
+                            if (analysis.sequentialPrompts && analysis.sequentialPrompts[i]) {
+                                currentPrompt = analysis.sequentialPrompts[i]
+                            }
+                            statusContent = `正在生成第 ${i + 1}/${requestedImageCount} 张图片...`
                         }
 
                         // Send generation step
@@ -1137,7 +1237,8 @@ JSON Output Format:
                             if (genResponse.status === 429 || errorMessage.includes('quota exceeded')) {
                                 errorMessage = '⚠️ API 请求次数已达到限制'
                             }
-                            safeSend('step', { step: 'error', content: `${product ? product + ' ' : ''}生成失败: ${errorMessage}` })
+                            const errorPrefix = product ? `${product} ` : (isMultiImageMode ? `第${i + 1}张 ` : '')
+                            safeSend('step', { step: 'error', content: `${errorPrefix}生成失败: ${errorMessage}` })
                             continue
                         }
 
@@ -1147,7 +1248,7 @@ JSON Output Format:
                         const modelUrl = genResult.modelUrl || ''
 
                         if (imageUrl || videoUrl || modelUrl) {
-                            generatedResults.push({ product, imageUrl, videoUrl, modelUrl })
+                            generatedResults.push({ product, imageUrl, videoUrl, modelUrl, imageIndex: i + 1 })
 
                             // Save to GeneratedFile
                             await prisma.generatedFile.create({
@@ -1161,6 +1262,8 @@ JSON Output Format:
                                     agent: 'lumen',
                                     metadata: JSON.stringify({
                                         product,
+                                        imageIndex: isMultiImageMode ? i + 1 : undefined,
+                                        totalImages: isMultiImageMode ? requestedImageCount : undefined,
                                         outputType: skillOutputType,
                                         autoSelected: autoModelSelection,
                                         hasReferenceImages: hasImages || searchImages.length > 0,
@@ -1172,14 +1275,18 @@ JSON Output Format:
 
                             // Send individual completion step
                             // For batch, send 'complete' means one item shows up
+                            const completionContent = product
+                                ? `${product} 设计完成`
+                                : (isMultiImageMode ? `第 ${i + 1}/${requestedImageCount} 张完成` : '设计完成')
+
                             safeSend('step', {
                                 step: 'complete',
-                                content: product ? `${product} 设计完成` : '设计完成',
+                                content: completionContent,
                                 imageUrl: imageUrl,
                                 videoUrl: videoUrl,
                                 modelUrl: modelUrl,
-                                title: product || undefined,
-                                isCollapsible: productsToGenerate.length > 1 // Collapse intermediate steps if batch
+                                title: product || (isMultiImageMode ? `图片 ${i + 1}` : undefined),
+                                isCollapsible: iterationCount > 1 // Collapse intermediate steps if batch
                             })
                         }
                     }
@@ -1196,8 +1303,15 @@ JSON Output Format:
                     const allModelUrls = generatedResults.map(r => r.modelUrl).filter(Boolean)
 
                     let summary = ''
-                    if (productsToGenerate.length > 1) {
+                    const isMultiImageGeneration = targetProducts.length === 0 && requestedImageCount > 1
+
+                    if (targetProducts.length > 1) {
+                        // Product-based batch generation
                         summary = `完成！已为您批量生成了 ${generatedResults.length} 款设计：${generatedResults.map(r => r.product).join('、')}。`
+                    } else if (isMultiImageGeneration && generatedResults.length > 1) {
+                        // Multi-image generation (imageCount mode) - include request context for continuity
+                        const requestSummary = effectiveMessage.length > 50 ? effectiveMessage.substring(0, 50) + '...' : effectiveMessage
+                        summary = `完成！已根据您的请求「${requestSummary}」逐张生成了 ${generatedResults.length} 张图片（编号 1-${generatedResults.length}）。如果某张图片不符合预期，请告诉我是第几张，我可以重新生成。`
                     } else {
                         let baseSummary = (skillOutputType === 'video') ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
                             : (skillOutputType === '3d') ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`

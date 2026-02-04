@@ -38,8 +38,9 @@ interface MessageBubbleProps {
     // For streaming messages
     streamSteps?: StreamStep[]
     // User message actions
-    onRetry?: (content: string, images?: string[]) => void
+    onRetry?: (content: string, images?: string[], messageIndex?: number) => void
     onCopy?: (content: string) => void
+    messageIndex?: number // Index for rollback support
 }
 
 export function MessageBubble({
@@ -52,7 +53,8 @@ export function MessageBubble({
     isThinking,
     streamSteps,
     onRetry,
-    onCopy
+    onCopy,
+    messageIndex
 }: MessageBubbleProps) {
     const [copied, setCopied] = React.useState(false)
 
@@ -67,7 +69,7 @@ export function MessageBubble({
 
     const handleRetry = () => {
         if (content || (images && images.length > 0)) {
-            onRetry?.(content || '', images)
+            onRetry?.(content || '', images, messageIndex)
         }
     }
 

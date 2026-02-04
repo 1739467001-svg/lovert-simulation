@@ -43,6 +43,7 @@ interface ChatMessage {
     images?: string[]
     timestamp?: string
     streamSteps?: StreamStep[]
+    id?: string
 }
 
 export function RightSidebar({ projectId }: RightSidebarProps) {
@@ -56,41 +57,54 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     const [selectedSkill, setSelectedSkill] = useState<{ icon: string; title: string } | null>(null)
     const abortControllerRef = useRef<AbortController | null>(null)
     const generatingLayerIdsRef = useRef<string[]>([])
+    // 🔥 Track multi-image generation layout: accumulated X offset for horizontal arrangement
+    const multiImageLayoutRef = useRef<{ count: number; nextX: number; startY: number }>({ count: 0, nextX: 0, startY: 0 })
 
     const [previewImage, setPreviewImage] = useState<string | null>(null);
 
     const { addLayer, updateLayer, layers, selectedIds, markers, updateMarker, removeMarker, requestSnapshot, canvasSnapshot } = useCanvasStore()
-    const { selectedAgent, toggleHistory, toggleFiles, expandSidebar, setSidebarExpanded } = useAgentStore()
+    const { selectedAgent, toggleHistory, toggleFiles, expandSidebar, setSidebarExpanded, setSelectedModel } = useAgentStore()
     const hasInitialized = useRef(false)
     const scrollRef = useRef<HTMLDivElement>(null)
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const searchParams = useSearchParams()
     const hasFilledPrompt = useRef(false)
+    const pendingAutoSendRef = useRef<string | null>(null) // 🔥 Store prompt to auto-send after init
 
-    // Auto-fill prompt from URL parameter
+    // Auto-fill and mark for auto-send prompt from URL parameter (from homepage)
     useEffect(() => {
         if (hasFilledPrompt.current) return
 
         const urlPrompt = searchParams.get('prompt')
-        if (urlPrompt) {
-            setPrompt(decodeURIComponent(urlPrompt))
+        const urlModel = searchParams.get('model')
+
+        if (urlPrompt || urlModel) {
+            if (urlPrompt) {
+                const decodedPrompt = decodeURIComponent(urlPrompt)
+                setPrompt(decodedPrompt)
+                pendingAutoSendRef.current = decodedPrompt // Mark for auto-send
+            }
+
+            if (urlModel) {
+                // Set the selected model from URL
+                setSelectedModel(urlModel)
+                console.log('[RightSidebar] Auto-selecting model from homepage:', urlModel)
+            }
+
             hasFilledPrompt.current = true
             // Auto-expand sidebar to show the prompt
             setSidebarExpanded(true)
-            // Focus the textarea
-            setTimeout(() => {
-                textareaRef.current?.focus()
-            }, 300)
 
-            // Remove prompt from URL to prevent re-filling on refresh
+            // Remove params from URL to prevent re-filling on refresh
             if (typeof window !== 'undefined') {
                 const url = new URL(window.location.href)
                 url.searchParams.delete('prompt')
+                url.searchParams.delete('model')
                 window.history.replaceState({}, '', url.toString())
             }
         }
-    }, [searchParams, setSidebarExpanded])
+    }, [searchParams, setSidebarExpanded, setSelectedModel])
 
 
 
@@ -149,7 +163,21 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
     useEffect(() => {
         if (!projectId) return
 
-        // 清除当前状态
+        // 1. 获取或生成 sessionId (本地 + sessionStorage 双保险)
+        // 优先从 localStorage 读取持久化 session
+        const storageKey = `lovart_session_${projectId}`
+        let storedSessionId = localStorage.getItem(storageKey)
+
+        // 如果没有，生成新的并保存
+        if (!storedSessionId) {
+            storedSessionId = crypto.randomUUID()
+            localStorage.setItem(storageKey, storedSessionId)
+        }
+
+        // 更新 State
+        setSessionId(storedSessionId)
+
+        // 2. Clear current UI state
         setIsProcessing(false)
         setCurrentStreamIndex(null)
         setUploadedImages([])
@@ -161,7 +189,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
         const loadHistory = async () => {
             try {
-                const response = await fetch(`/api/chat/history?projectId=${projectId}`)
+                // 🔥 Fetch history with sessionId filtering
+                // If this is a new session (created above), history will be empty (correct behavior for isolation)
+                const response = await fetch(`/api/chat/history?projectId=${projectId}&sessionId=${storedSessionId}`)
                 if (response.ok) {
                     const messages = await response.json()
                     if (messages.length > 0) {
@@ -189,6 +219,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         }
         loadHistory()
     }, [projectId])
+
+    // 🔥 Session ID State
+    const [sessionId, setSessionId] = useState<string>('')
 
     // Convert file to base64
     const fileToBase64 = async (file: File): Promise<string> => {
@@ -346,7 +379,11 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             images: initialDisplayImages.length > 0 ? initialDisplayImages : undefined
         }
 
-        setChatHistory(prev => [...prev, userMsg])
+        setChatHistory(prev => {
+            // 🔥 Remove welcome message if it exists (so auto-sent prompt becomes the first message)
+            const history = prev.filter(msg => msg.id !== 'welcome')
+            return [...history, userMsg]
+        })
 
         // Get base64 images for API
         const imageBase64s = currentImages.map(img => img.base64).filter(Boolean)
@@ -356,6 +393,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         setSelectedSkill(null)
         setUploadedImages([])
         setIsProcessing(true)
+
+        // 🔥 Reset multi-image layout tracking for this generation batch
+        multiImageLayoutRef.current = { count: 0, nextX: 0, startY: 0 }
 
         // 🔥 Track targeted generation layers
         const targetGenLayers = layers.filter(l =>
@@ -405,7 +445,8 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                         relX: m.relX,
                         relY: m.relY,
                         layerId: m.layerId
-                    })) : undefined
+                    })) : undefined,
+                    sessionId: sessionId // 🔥 Pass sessionId for context isolation
                 }),
                 signal: abortControllerRef.current.signal
             })
@@ -482,17 +523,67 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     } else if (data.imageUrl) {
                                         const img = new Image()
                                         img.onload = () => {
+                                            const { zoom, stagePos, layers: currentLayers } = useCanvasStore.getState()
                                             const width = img.naturalWidth
                                             const height = img.naturalHeight
-                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
-                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            const SPACING = 40 // Gap between images
+
+                                            let x: number, y: number
+
+                                            if (multiImageLayoutRef.current.count === 0) {
+                                                // First image: calculate base position and avoid existing layers
+                                                const existingLayerBounds = currentLayers
+                                                    .filter(l => l.type === 'image' || l.type === 'video')
+                                                    .map(l => ({ right: (l.x || 0) + (l.width || 0), y: l.y || 0 }))
+
+                                                if (existingLayerBounds.length > 0) {
+                                                    // Place to the right of rightmost existing image
+                                                    const maxRight = Math.max(...existingLayerBounds.map(b => b.right))
+                                                    x = maxRight + SPACING
+                                                    y = existingLayerBounds[0].y // Align with first existing image
+                                                } else {
+                                                    // No existing images, use left side of viewport
+                                                    x = (100 - stagePos.x) / zoom
+                                                    y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                                }
+
+                                                multiImageLayoutRef.current = {
+                                                    count: 1,
+                                                    nextX: x + width + SPACING,
+                                                    startY: y
+                                                }
+                                            } else {
+                                                // Subsequent images: place to the right of previous
+                                                x = multiImageLayoutRef.current.nextX
+                                                y = multiImageLayoutRef.current.startY
+
+                                                multiImageLayoutRef.current = {
+                                                    count: multiImageLayoutRef.current.count + 1,
+                                                    nextX: x + width + SPACING,
+                                                    startY: y
+                                                }
+                                            }
+
                                             addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.imageUrl! })
                                         }
                                         img.onerror = () => {
+                                            const { zoom, stagePos } = useCanvasStore.getState()
                                             const width = 512
                                             const height = 512
-                                            const x = (window.innerWidth / 2 - stagePos.x) / zoom - width / 2
-                                            const y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                            const SPACING = 40
+
+                                            let x: number, y: number
+                                            if (multiImageLayoutRef.current.count === 0) {
+                                                x = (100 - stagePos.x) / zoom
+                                                y = (window.innerHeight / 2 - stagePos.y) / zoom - height / 2
+                                                multiImageLayoutRef.current = { count: 1, nextX: x + width + SPACING, startY: y }
+                                            } else {
+                                                x = multiImageLayoutRef.current.nextX
+                                                y = multiImageLayoutRef.current.startY
+                                                multiImageLayoutRef.current.count++
+                                                multiImageLayoutRef.current.nextX = x + width + SPACING
+                                            }
+
                                             addLayer({ type: 'image', name: `AI 生成 ${new Date().toLocaleTimeString()}`, x, y, width, height, src: data.imageUrl! })
                                         }
                                         img.src = data.imageUrl
@@ -551,6 +642,19 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         setPrompt(cardPrompt)
         setSelectedSkill({ icon: cardIcon, title: cardTitle })
     }
+
+    // 🔥 Auto-send pending prompt from homepage after loading completes
+    useEffect(() => {
+        if (!isLoadingWelcome && pendingAutoSendRef.current && !isProcessing) {
+            const promptToSend = pendingAutoSendRef.current
+            pendingAutoSendRef.current = null // Clear to prevent re-sending
+            console.log('[RightSidebar] Auto-sending prompt from homepage:', promptToSend)
+            // Small delay to ensure UI is ready
+            setTimeout(() => {
+                handleSend(promptToSend, [])
+            }, 300)
+        }
+    }, [isLoadingWelcome])
 
     // 清空对话
     const handleClearChat = async () => {
@@ -797,24 +901,50 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     timestamp={msg.timestamp}
                                     isThinking={msg.isThinking}
                                     streamSteps={msg.streamSteps}
-                                    onRetry={(content, images) => {
+                                    messageIndex={i}
+                                    onRetry={async (content, images, msgIndex) => {
                                         // 如果正在处理中，不允许重试
                                         if (isProcessing) return
-                                        // 将文本填入输入框
+
+                                        // 🔥 Rollback: clear subsequent messages from frontend state
+                                        if (msgIndex !== undefined) {
+                                            setChatHistory(prev => prev.slice(0, msgIndex))
+
+                                            // Call backend to delete messages after this one
+                                            try {
+                                                const timestamp = chatHistory[msgIndex]?.timestamp
+                                                if (timestamp) {
+                                                    await fetch('/api/messages/rollback', {
+                                                        method: 'DELETE',
+                                                        headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({
+                                                            projectId,
+                                                            afterTimestamp: new Date(timestamp).toISOString()
+                                                        })
+                                                    })
+                                                }
+                                            } catch (e) {
+                                                console.error('[Retry] Rollback API error:', e)
+                                            }
+                                        }
+
+                                        // 🔥 只填充输入框，不自动发送，让用户修改后再发送
                                         setPrompt(content)
-                                        // 如果有图片，需要重新处理
+
+                                        // 如果有图片，恢复到上传图片列表
                                         if (images && images.length > 0) {
-                                            // 直接发送
-                                            handleSend(content, images.map((url, idx) => ({
+                                            setUploadedImages(images.map((url, idx) => ({
                                                 id: `retry_${idx}_${Date.now()}`,
                                                 file: new File([], 'retry.png'),
                                                 preview: url,
-                                                base64: url  // URL 保持原样
+                                                base64: url
                                             })))
-                                        } else {
-                                            // 直接发送文本
-                                            handleSend(content, [])
                                         }
+
+                                        // 聚焦输入框
+                                        setTimeout(() => {
+                                            textareaRef.current?.focus()
+                                        }, 100)
                                     }}
                                 />
                             ))}
