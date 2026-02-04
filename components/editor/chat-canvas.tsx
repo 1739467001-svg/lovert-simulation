@@ -19,6 +19,7 @@ import { ShapeToolbar } from './shape-toolbar';
 import { QuickActionsPanel } from './quick-actions-panel';
 import { EraseOverlay } from "./erase-overlay"
 import { GenerativeOverlay } from "./generative-overlay"
+import { Maximize2, X } from 'lucide-react';
 
 import { Minimap } from './minimap';
 import { useKeyboardShortcuts } from '@/lib/hooks/use-keyboard-shortcuts';
@@ -179,7 +180,7 @@ const URLImageLayer = ({ layer, isSelected, onSelect, onChange, onDragStart, onE
         if (!src || typeof src !== 'string') return '';
 
         // Bypass proxy for domains that support CORS
-        if (src.includes('replicate.delivery') || src.includes('volcengineapi.com')) {
+        if (src.includes('replicate.delivery')) {
             return src;
         }
 
@@ -732,7 +733,12 @@ const VideoLayer = ({ layer, isSelected, onSelect, onChange, onDragStart }: any)
     const trRef = useRef<any>(null);
     const videoElement = React.useMemo(() => {
         const el = document.createElement('video');
-        el.src = layer.src;
+        // Proxy the video URL to handle CORS for canvas rendering
+        const proxiedUrl = layer.src?.startsWith('http')
+            ? `/api/image-proxy?url=${encodeURIComponent(layer.src)}`
+            : layer.src;
+
+        el.src = proxiedUrl;
         el.loop = true;
         el.muted = true;
         el.autoplay = true;
@@ -1115,9 +1121,16 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         // Markers
         markers,
         addMarker,
-        removeMarker
+        removeMarker,
+        // Additional helpers from store if needed
+        generativeFill,
+        removeBackground,
+        explodeLayer,
     } = useCanvasStore();
+
     const { expandSidebar, setSidebarExpanded, addPendingAttachment } = useAgentStore();
+
+    const [fullscreenVideoUrl, setFullscreenVideoUrl] = React.useState<string | null>(null);
 
     // 启用键盘快捷键
     useKeyboardShortcuts();
@@ -1128,8 +1141,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
     const [contextMenu, setContextMenu] = React.useState<{ x: number, y: number } | null>(null);
     const [selectionBounds, setSelectionBounds] = React.useState<any>(null);
     const [editingTextId, setEditingTextId] = React.useState<string | null>(null);
-    // UI state for dragging to trigger re-renders for toolbar visibility
     const [isUiDragging, setIsUiDragging] = React.useState(false);
+    // UI state for dragging to trigger re-renders for toolbar visibility
     const stageRef = useRef<any>(null);
     const [dragOverTargetId, setDragOverTargetId] = React.useState<string | null>(null);
     const updateMockupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -2800,6 +2813,78 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                     </div>
                 );
             })}
+
+            {/* Video Overlays (Duration and Fullscreen) */}
+            {layers.filter(l => l.type === 'video' && l.visible).map(layer => {
+                const screenX = layer.x * zoom + stagePos.x;
+                const screenY = layer.y * zoom + stagePos.y;
+                const screenWidth = (layer.width || 0) * (layer.scaleX || 1) * zoom;
+                const screenHeight = (layer.height || 0) * (layer.scaleY || 1) * zoom;
+
+                return (
+                    <div
+                        key={`video-overlay-${layer.id}`}
+                        className="absolute pointer-events-none overflow-hidden"
+                        style={{
+                            left: screenX,
+                            top: screenY,
+                            width: screenWidth,
+                            height: screenHeight,
+                            zIndex: 40,
+                            borderRadius: ((layer as any).cornerRadius || 0) * zoom
+                        }}
+                    >
+                        {/* Duration Pill */}
+                        <div className="absolute bottom-2.5 left-2.5 bg-black/40 backdrop-blur-sm px-2 py-1 rounded-[6px] text-[11px] text-white font-medium leading-none flex items-center justify-center">
+                            00:05
+                        </div>
+
+                        {/* Fullscreen Button */}
+                        <button
+                            className="absolute bottom-2.5 right-2.5 p-1.5 bg-black/40 backdrop-blur-sm rounded-[6px] text-white hover:bg-black/60 transition-all pointer-events-auto active:scale-95"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (layer.src) setFullscreenVideoUrl(layer.src);
+                            }}
+                        >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M15 3h6v6" />
+                                <path d="M9 21H3v-6" />
+                                <path d="M21 15v6h-6" />
+                                <path d="M3 9V3h6" />
+                            </svg>
+                        </button>
+                    </div>
+                );
+            })}
+
+            {fullscreenVideoUrl && (
+                <div
+                    className="fixed inset-0 z-[2000] bg-black/90 backdrop-blur-sm flex items-center justify-center p-8 animate-in fade-in duration-300"
+                    onClick={() => setFullscreenVideoUrl(null)}
+                >
+                    <button
+                        className="absolute top-6 right-6 p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors z-[2100]"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setFullscreenVideoUrl(null);
+                        }}
+                    >
+                        <X className="w-6 h-6" />
+                    </button>
+                    <div
+                        className="relative max-w-[90vw] max-h-[90vh] flex items-center justify-center"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <video
+                            src={fullscreenVideoUrl.startsWith('http') ? `/api/image-proxy?url=${encodeURIComponent(fullscreenVideoUrl)}` : fullscreenVideoUrl}
+                            className="max-w-full max-h-full rounded-2xl shadow-2xl border border-white/10"
+                            controls
+                            autoPlay
+                        />
+                    </div>
+                </div>
+            )}
 
             {/* Multi-Selection Toolbar (Duplicate - Removed) */}
             {/* <ContextToolbarMulti /> */}

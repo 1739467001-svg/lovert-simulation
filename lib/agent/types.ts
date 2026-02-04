@@ -5,6 +5,13 @@ export type ModelType =
     | "kling"
     | "suno"
     | "gpt-4o"
+    | "replicate-flux-pro"
+    | "zaiwen-flux"
+    | "zaiwen-nano-banana"
+    | "zaiwen-seedream"
+    | "veo-3.1"
+    | "sora-2-pro"
+    | "veo-3.1-fast"
 
 export type TaskStatus = "pending" | "processing" | "completed" | "failed"
 

@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
                 if (modelId && !autoModelSelection) {
                     // 用户手动选择了模型，需要提前检查配置是否完整
                     let modelCheckError = ''
-                    
+
                     if (modelId === 'gemini-2.5-flash-image' || modelId === 'Gemini 3 Pro Image') {
                         if (!process.env.GOOGLE_GEMINI_API_KEY && !process.env.NEWCOIN_API_KEY) {
                             modelCheckError = '⚠️ Gemini 3 Pro Image 模型未配置\n\n请检查 GOOGLE_GEMINI_API_KEY 或 NEWCOIN_API_KEY 环境变量。\n\n建议使用：\n- Qwen Image Max（国内稳定）\n- Doubao Seedream（国内稳定）'
@@ -118,15 +118,19 @@ export async function POST(request: NextRequest) {
                         if (!process.env.OPENAI_API_KEY) {
                             modelCheckError = '⚠️ OpenAI DALL-E 3 模型未配置\n\n请检查 OPENAI_API_KEY 环境变量。\n\n建议使用国内模型：\n- Qwen Image Max\n- Doubao Seedream'
                         }
+                    } else if (modelId === 'veo-3.1' || modelId === 'sora-2-pro' || modelId === 'veo-3.1-fast' || modelId?.startsWith('zaiwen-')) {
+                        if (!process.env.ZAIWEN_API_KEY) {
+                            modelCheckError = '⚠️ 在问 AI 模型未配置\n\n请检查 ZAIWEN_API_KEY 环境变量。\n\n建议使用：\n- Qwen Image Max（国内稳定）\n- Doubao Seedream（国内稳定）'
+                        }
                     }
-                    
+
                     if (modelCheckError) {
                         // 发送错误消息
                         controller.enqueue(sendEvent('step', {
                             step: 'error',
                             content: modelCheckError
                         }))
-                        
+
                         // 保存错误消息到数据库
                         await prisma.message.create({
                             data: {
@@ -134,7 +138,7 @@ export async function POST(request: NextRequest) {
                                 role: 'agent',
                                 content: modelCheckError,
                                 type: 'text',
-                                metadata: JSON.stringify({ 
+                                metadata: JSON.stringify({
                                     agent: 'lumen',
                                     error: true,
                                     errorType: 'model_not_configured',
@@ -142,7 +146,7 @@ export async function POST(request: NextRequest) {
                                 })
                             }
                         })
-                        
+
                         controller.enqueue(sendEvent('done', { success: false, error: modelCheckError }))
                         controller.close()
                         return
@@ -153,10 +157,10 @@ export async function POST(request: NextRequest) {
                 // ========== 自动模型选择和输出类型判断 ==========
                 let finalModelId = modelId
                 let outputType: 'image' | 'video' | '3d' = 'image'
-                
+
                 // 根据用户选择的模型判断输出类型
                 if (modelId) {
-                    if (modelId.includes('video') || modelId === 'volcengine-doubao-video' || modelId === 'kling-video-o1') {
+                    if (modelId.includes('video') || modelId === 'volcengine-doubao-video' || modelId === 'kling-video-o1' || modelId === 'veo-3.1' || modelId === 'sora-2-pro' || modelId === 'veo-3.1-fast') {
                         outputType = 'video'
                     } else if (modelId.includes('3d') || modelId === 'volcengine-doubao-3d') {
                         outputType = '3d'
@@ -164,7 +168,7 @@ export async function POST(request: NextRequest) {
                         outputType = 'image'
                     }
                 }
-                
+
                 if (autoModelSelection) {
                     // 使用 AI 判断应该生成什么类型的内容
                     try {
@@ -241,17 +245,17 @@ export async function POST(request: NextRequest) {
                 // ========== Skill 检测 ==========
                 const detectedSkill = detectSkill(effectiveMessage)
                 let skillUsed = false
-                
+
                 if (detectedSkill) {
                     console.log(`[Skills] Detected skill: ${detectedSkill.name}`)
-                    
+
                     // 显示 Skill 识别结果
                     controller.enqueue(sendEvent('step', {
                         step: 'thinking',
                         title: `识别到专业技能：${detectedSkill.name}`,
                         content: `${detectedSkill.icon} 我会使用【${detectedSkill.name}】技能为您创建${detectedSkill.category}。`
                     }))
-                    
+
                     // 保存 Skill 识别消息
                     await prisma.message.create({
                         data: {
@@ -259,17 +263,17 @@ export async function POST(request: NextRequest) {
                             role: 'agent',
                             content: `我会使用【${detectedSkill.name}】技能为您创建${detectedSkill.category}。`,
                             type: 'text',
-                            metadata: JSON.stringify({ 
+                            metadata: JSON.stringify({
                                 agent: 'lumen',
                                 skillDetected: detectedSkill.id,
                                 skillName: detectedSkill.name
                             })
                         }
                     })
-                    
+
                     skillUsed = true
                 }
-                
+
                 // ========== 快速模式（默认）：跳过多智能体分析，直接生成 ==========
                 // 只有开启思考模式时才进行深度分析
                 if (!thinkingMode) {
@@ -283,10 +287,10 @@ export async function POST(request: NextRequest) {
 
                         try {
                             const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                            
+
                             // 构建多模态消息
                             const visionContent: any[] = []
-                            
+
                             // 添加图片（最多3张）
                             for (let i = 0; i < Math.min(images.length, 3); i++) {
                                 visionContent.push({
@@ -294,7 +298,7 @@ export async function POST(request: NextRequest) {
                                     image_url: { url: images[i] }
                                 })
                             }
-                            
+
                             // 根据是否使用 Skill 调整分析提示
                             const analysisPrompt = skillUsed && detectedSkill
                                 ? `我正在使用【${detectedSkill.name}】技能。用户需求："${effectiveMessage}"
@@ -334,7 +338,7 @@ export async function POST(request: NextRequest) {
 
 【设计元素】
 [关键元素及其作用]`
-                            
+
                             visionContent.push({
                                 type: 'text',
                                 text: analysisPrompt
@@ -361,7 +365,7 @@ export async function POST(request: NextRequest) {
                             if (analysisResponse.ok) {
                                 const result = await analysisResponse.json()
                                 const analysisContent = result.choices?.[0]?.message?.content
-                                
+
                                 if (analysisContent) {
                                     // 显示图片分析结果
                                     controller.enqueue(sendEvent('step', {
@@ -377,7 +381,7 @@ export async function POST(request: NextRequest) {
                                             role: 'agent',
                                             content: analysisContent,
                                             type: 'reasoning',
-                                            metadata: JSON.stringify({ 
+                                            metadata: JSON.stringify({
                                                 agent: 'lumen',
                                                 analysisType: 'image_analysis',
                                                 imageCount: images.length,
@@ -385,7 +389,7 @@ export async function POST(request: NextRequest) {
                                             })
                                         }
                                     })
-                                    
+
                                     // 如果分析中包含"需要确认"或"请告诉我"等关键词，暂停生成，等待用户回复
                                     if (analysisContent.includes('需要确认') || analysisContent.includes('请告诉我') || analysisContent.includes('请提供')) {
                                         controller.enqueue(sendEvent('step', {
@@ -414,12 +418,12 @@ export async function POST(request: NextRequest) {
                     }
 
                     // Step 2: 使用 AI 分析需求并给出生成计划
-                    let designPlan = hasImages 
+                    let designPlan = hasImages
                         ? `基于您上传的图片，我将为您生成相似风格的设计...`
                         : skillUsed && detectedSkill
                             ? `我将使用【${detectedSkill.name}】为您生成专业的${detectedSkill.category}...`
                             : `我已理解您的需求，正在为您生成设计...`
-                    
+
                     try {
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
                         const planResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
@@ -440,7 +444,7 @@ export async function POST(request: NextRequest) {
                                         },
                                         {
                                             role: 'user',
-                                            content: hasImages 
+                                            content: hasImages
                                                 ? `用户上传了图片并说："${effectiveMessage}"。请说明你将生成什么样的设计。`
                                                 : `用户需求："${effectiveMessage}"。请说明你将生成什么样的设计。`
                                         }
@@ -529,31 +533,31 @@ export async function POST(request: NextRequest) {
                     }
 
                     // 直接调用生成 API（先准备参数，但不发送"开始生成"消息）
-                    const negativeConstraints = skillUsed && detectedSkill 
-                        ? detectedSkill.negativePrompt 
+                    const negativeConstraints = skillUsed && detectedSkill
+                        ? detectedSkill.negativePrompt
                         : "NO watermark, NO distorted elements."
-                    
-                    const referenceImages = hasImages 
-                        ? images.slice(0, 3) 
+
+                    const referenceImages = hasImages
+                        ? images.slice(0, 3)
                         : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined)
-                    
+
                     // 使用 Skill 的专业 Prompt 模板
                     const finalPrompt = skillUsed && detectedSkill
                         ? generateSkillPrompt(detectedSkill, effectiveMessage)
                         : (hasImages || searchImages.length > 0)
                             ? `Professional design. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
                             : `Professional design. ${effectiveMessage}. ${negativeConstraints}`
-                    
-                    // 如果 Skill 指定了首选模型，使用它
+
+                    // 优先使用用户手动选择的模型
                     const skillPreferredModel = skillUsed && detectedSkill ? detectedSkill.preferredModel : null
-                    const generationModel = skillPreferredModel || finalModelId || 'gemini-2.5-flash-image'
-                    
+                    const generationModel = (autoModelSelection ? (skillPreferredModel || finalModelId) : finalModelId) || 'gemini-2.5-flash-image'
+
                     // 如果 Skill 指定了输出类型，使用它
                     const skillOutputType = skillUsed && detectedSkill ? detectedSkill.outputType : outputType
 
                     // ========== 再次检查生成模型的可用性（快速模式） ==========
                     let generationModelCheckError = ''
-                    
+
                     if (generationModel === 'gemini-2.5-flash-image' || generationModel === 'Gemini 3 Pro Image') {
                         if (!process.env.GOOGLE_GEMINI_API_KEY && !process.env.NEWCOIN_API_KEY) {
                             generationModelCheckError = '⚠️ Gemini 3 Pro Image 模型当前不可用\n\n请检查 GOOGLE_GEMINI_API_KEY 或 NEWCOIN_API_KEY 环境变量。\n\n建议使用：\n- Qwen Image Max（国内稳定）\n- Doubao Seedream（国内稳定）'
@@ -579,14 +583,14 @@ export async function POST(request: NextRequest) {
                             generationModelCheckError = '⚠️ OpenAI DALL-E 3 模型当前不可用\n\n请检查 OPENAI_API_KEY 环境变量。\n\n建议使用国内模型：\n- Qwen Image Max\n- Doubao Seedream'
                         }
                     }
-                    
+
                     if (generationModelCheckError) {
                         // 发送错误消息
                         safeSend('step', {
                             step: 'error',
                             content: generationModelCheckError
                         })
-                        
+
                         // 保存错误消息到数据库
                         await prisma.message.create({
                             data: {
@@ -594,7 +598,7 @@ export async function POST(request: NextRequest) {
                                 role: 'agent',
                                 content: generationModelCheckError,
                                 type: 'text',
-                                metadata: JSON.stringify({ 
+                                metadata: JSON.stringify({
                                     agent: 'lumen',
                                     error: true,
                                     errorType: 'model_not_available',
@@ -602,9 +606,9 @@ export async function POST(request: NextRequest) {
                                 })
                             }
                         })
-                        
+
                         safeSend('done', { success: false, error: generationModelCheckError })
-                        
+
                         try {
                             controller.close()
                         } catch (e) {
@@ -617,26 +621,32 @@ export async function POST(request: NextRequest) {
                     // 模型可用，现在可以发送"开始生成"消息
                     const modelDisplayName = generationModel === 'gemini-2.5-flash-image' ? 'Gemini 3 Pro Image' :
                         generationModel === 'alibaba-qwen-max' ? 'Qwen Image Max' :
-                        generationModel === 'volcengine-doubao-video' ? 'Doubao Seedance' :
-                        generationModel === 'volcengine-doubao-3d' ? 'Doubao Seed3D' :
-                        generationModel === 'kling-v2-1' ? 'Kling v2.1' :
-                            generationModel || 'Nano Banana Pro'
+                            generationModel === 'volcengine-doubao-video' ? 'Doubao Seedance' :
+                                generationModel === 'volcengine-doubao-3d' ? 'Doubao Seed3D' :
+                                    generationModel === 'kling-v2-1' ? 'Kling v2.1' :
+                                        generationModel === 'veo-3.1' ? 'Veo 3.1' :
+                                            generationModel === 'sora-2-pro' ? 'Sora 2' :
+                                                generationModel === 'veo-3.1-fast' ? 'Veo 3.1 Fast' :
+                                                    generationModel || 'Nano Banana Pro'
 
-                    const estimatedTime = generationModel === 'gemini-2.5-flash-image' ? 120 : 
-                                         generationModel === 'alibaba-qwen-max' ? 90 :
-                                         generationModel === 'volcengine-doubao-video' ? 180 :
-                                         generationModel === 'volcengine-doubao-3d' ? 150 :
-                                         generationModel === 'kling-v2-1' ? 120 : 120
+                    const estimatedTime = generationModel === 'gemini-2.5-flash-image' ? 120 :
+                        generationModel === 'alibaba-qwen-max' ? 90 :
+                            generationModel === 'volcengine-doubao-video' ? 180 :
+                                generationModel === 'volcengine-doubao-3d' ? 150 :
+                                    generationModel === 'kling-v2-1' ? 120 :
+                                        generationModel === 'veo-3.1' ? 180 :
+                                            generationModel === 'sora-2-pro' ? 180 :
+                                                generationModel === 'veo-3.1-fast' ? 60 : 120
 
                     const estimatedMinutes = Math.ceil(estimatedTime / 60)
-                    
+
                     // 告诉用户即将开始生成，并说明预计时间
-                    const generationNotice = skillOutputType === 'video' 
+                    const generationNotice = skillOutputType === 'video'
                         ? `现在开始生成视频，使用 ${modelDisplayName} 模型，预计需要 ${estimatedMinutes} 分钟。`
                         : skillOutputType === '3d'
                             ? `现在开始生成3D模型，使用 ${modelDisplayName} 模型，预计需要 ${estimatedMinutes} 分钟。`
                             : `现在开始生成设计图，使用 ${modelDisplayName} 模型，预计需要 ${estimatedMinutes} 分钟。`
-                    
+
                     safeSend('step', {
                         step: 'thinking',
                         title: '开始生成',
@@ -650,7 +660,7 @@ export async function POST(request: NextRequest) {
                             role: 'agent',
                             content: generationNotice,
                             type: 'text',
-                            metadata: JSON.stringify({ 
+                            metadata: JSON.stringify({
                                 agent: 'lumen',
                                 model: generationModel,
                                 estimatedTime: estimatedTime
@@ -688,20 +698,20 @@ export async function POST(request: NextRequest) {
                         // 处理生成失败的情况
                         const errorData = await genResponse.json()
                         let errorMessage = errorData.error || '生成失败'
-                        
+
                         // 检查是否是 429 错误（请求次数超限）
                         if (genResponse.status === 429 || errorMessage.includes('quota exceeded') || errorMessage.includes('Too Many Requests')) {
                             errorMessage = '⚠️ API 请求次数已达到限制\n\n请稍后再试，或联系管理员增加配额。'
                         } else if (errorData.suggestion) {
                             errorMessage = `${errorMessage}\n\n${errorData.suggestion}`
                         }
-                        
+
                         // 发送错误消息
                         safeSend('step', {
                             step: 'error',
                             content: errorMessage
                         })
-                        
+
                         // 保存错误消息到数据库
                         await prisma.message.create({
                             data: {
@@ -709,16 +719,16 @@ export async function POST(request: NextRequest) {
                                 role: 'agent',
                                 content: errorMessage,
                                 type: 'text',
-                                metadata: JSON.stringify({ 
+                                metadata: JSON.stringify({
                                     agent: 'lumen',
                                     error: true,
                                     errorDetails: errorData
                                 })
                             }
                         })
-                        
+
                         safeSend('done', { success: false, error: errorMessage })
-                        
+
                         try {
                             controller.close()
                         } catch (e) {
@@ -794,14 +804,14 @@ export async function POST(request: NextRequest) {
                     }
 
                     // 生成完成后，让 AI 分析并总结设计方案
-                    let summary = skillOutputType === 'video' 
+                    let summary = skillOutputType === 'video'
                         ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
                         : skillOutputType === '3d'
                             ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
                             : skillUsed && detectedSkill
                                 ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
                                 : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
-                    
+
                     // 如果生成了图片，使用 AI 分析图片内容并生成详细说明
                     if (imageUrl) {
                         try {
@@ -923,7 +933,7 @@ export async function POST(request: NextRequest) {
                     })
 
                     safeSend('done', { success: true, projectId })
-                    
+
                     try {
                         controller.close()
                     } catch (e) {
@@ -932,7 +942,7 @@ export async function POST(request: NextRequest) {
                     return
                 }
                 // ========== 快速模式结束 ==========
-                
+
                 // ========== 深度思考模式：多智能体分析 ==========
 
                 // Step 1: Thinking - Initial understanding
@@ -1049,7 +1059,7 @@ export async function POST(request: NextRequest) {
                     try {
                         const cocoPersona = AGENT_PERSONAS.coco
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                        
+
                         // 构建包含历史对话的消息
                         const messages = [
                             {
@@ -1072,7 +1082,7 @@ export async function POST(request: NextRequest) {
 }`
                             }
                         ]
-                        
+
                         // 添加历史对话
                         chatHistory.forEach(h => {
                             messages.push({
@@ -1080,13 +1090,13 @@ export async function POST(request: NextRequest) {
                                 content: h.content
                             })
                         })
-                        
+
                         // 添加当前用户消息
                         messages.push({
                             role: 'user',
                             content: effectiveMessage
                         })
-                        
+
                         const analysisResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
                             method: 'POST',
                             headers: {
@@ -1153,8 +1163,8 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                             role: 'agent',
                             content: clarificationContent,
                             type: 'text',
-                            metadata: JSON.stringify({ 
-                                agent: 'coco', 
+                            metadata: JSON.stringify({
+                                agent: 'coco',
                                 category: analysis.category,
                                 needsClarification: true
                             })
@@ -1248,12 +1258,12 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
 
                 // Step 4: 准备生成参数（但先不发送"生成中"消息）
                 const negativeConstraints = "NO watermark, NO distorted elements."
-                
+
                 // 如果有搜索到的图片，使用它们作为参考
-                const referenceImages = hasImages 
-                    ? images.slice(0, 3) 
+                const referenceImages = hasImages
+                    ? images.slice(0, 3)
                     : (searchImages.length > 0 ? searchImages.slice(0, 3) : undefined)
-                
+
                 const finalPrompt = (hasImages || searchImages.length > 0)
                     ? `Professional ${analysis.category}. User request: ${effectiveMessage}. Style: similar to reference images. ${negativeConstraints}`
                     : `Professional ${analysis.category}. ${effectiveMessage}. ${negativeConstraints}`
@@ -1262,7 +1272,7 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
 
                 // ========== 再次检查生成模型的可用性（深度思考模式） ==========
                 let deepModelCheckError = ''
-                
+
                 if (deepThinkingModel === 'gemini-2.5-flash-image' || deepThinkingModel === 'Gemini 3 Pro Image') {
                     if (!process.env.GOOGLE_GEMINI_API_KEY && !process.env.NEWCOIN_API_KEY) {
                         deepModelCheckError = '⚠️ Gemini 3 Pro Image 模型当前不可用\n\n请检查 GOOGLE_GEMINI_API_KEY 或 NEWCOIN_API_KEY 环境变量。\n\n建议使用：\n- Qwen Image Max（国内稳定）\n- Doubao Seedream（国内稳定）'
@@ -1288,14 +1298,14 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                         deepModelCheckError = '⚠️ OpenAI DALL-E 3 模型当前不可用\n\n请检查 OPENAI_API_KEY 环境变量。\n\n建议使用国内模型：\n- Qwen Image Max\n- Doubao Seedream'
                     }
                 }
-                
+
                 if (deepModelCheckError) {
                     // 发送错误消息
                     controller.enqueue(sendEvent('step', {
                         step: 'error',
                         content: deepModelCheckError
                     }))
-                    
+
                     // 保存错误消息到数据库
                     await prisma.message.create({
                         data: {
@@ -1303,7 +1313,7 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                             role: 'agent',
                             content: deepModelCheckError,
                             type: 'text',
-                            metadata: JSON.stringify({ 
+                            metadata: JSON.stringify({
                                 agent: analysis.agent,
                                 error: true,
                                 errorType: 'model_not_available',
@@ -1311,7 +1321,7 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                             })
                         }
                     })
-                    
+
                     controller.enqueue(sendEvent('done', { success: false, error: deepModelCheckError }))
                     controller.close()
                     return
@@ -1321,22 +1331,22 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                 // 模型可用，现在可以发送"生成中"消息
                 const modelDisplayName = deepThinkingModel === 'gemini-2.5-flash-image' ? 'Gemini 3 Pro Image' :
                     deepThinkingModel === 'alibaba-qwen-max' ? 'Qwen Image Max' :
-                    deepThinkingModel === 'volcengine-doubao-video' ? 'Doubao Seedance' :
-                    deepThinkingModel === 'volcengine-doubao-3d' ? 'Doubao Seed3D' :
-                        deepThinkingModel || 'Nano Banana Pro'
+                        deepThinkingModel === 'volcengine-doubao-video' ? 'Doubao Seedance' :
+                            deepThinkingModel === 'volcengine-doubao-3d' ? 'Doubao Seed3D' :
+                                deepThinkingModel || 'Nano Banana Pro'
 
                 // 估算生成时间（秒）
-                const estimatedTime = deepThinkingModel === 'gemini-2.5-flash-image' ? 120 : 
-                                     deepThinkingModel === 'alibaba-qwen-max' ? 90 :
-                                     deepThinkingModel === 'volcengine-doubao-video' ? 180 :
-                                     deepThinkingModel === 'volcengine-doubao-3d' ? 150 : 120
+                const estimatedTime = deepThinkingModel === 'gemini-2.5-flash-image' ? 120 :
+                    deepThinkingModel === 'alibaba-qwen-max' ? 90 :
+                        deepThinkingModel === 'volcengine-doubao-video' ? 180 :
+                            deepThinkingModel === 'volcengine-doubao-3d' ? 150 : 120
 
                 const generatingContent = hasImages
                     ? `基于图片分析，我将为您生成相似风格的${analysis.category}：`
                     : `现在我为您设计${analysis.category}：`
 
                 const startTime = Date.now()
-                
+
                 controller.enqueue(sendEvent('step', {
                     step: 'generating',
                     content: generatingContent,
@@ -1367,20 +1377,20 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                     // 处理生成失败的情况
                     const errorData = await genResponse.json()
                     let errorMessage = errorData.error || '生成失败'
-                    
+
                     // 检查是否是 429 错误（请求次数超限）
                     if (genResponse.status === 429 || errorMessage.includes('quota exceeded') || errorMessage.includes('Too Many Requests')) {
                         errorMessage = '⚠️ API 请求次数已达到限制\n\n请稍后再试，或联系管理员增加配额。'
                     } else if (errorData.suggestion) {
                         errorMessage = `${errorMessage}\n\n${errorData.suggestion}`
                     }
-                    
+
                     // 发送错误消息
                     controller.enqueue(sendEvent('step', {
                         step: 'error',
                         content: errorMessage
                     }))
-                    
+
                     // 保存错误消息到数据库
                     await prisma.message.create({
                         data: {
@@ -1388,14 +1398,14 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
                             role: 'agent',
                             content: errorMessage,
                             type: 'text',
-                            metadata: JSON.stringify({ 
+                            metadata: JSON.stringify({
                                 agent: analysis.agent,
                                 error: true,
                                 errorDetails: errorData
                             })
                         }
                     })
-                    
+
                     controller.enqueue(sendEvent('done', { success: false, error: errorMessage }))
                     controller.close()
                     return
@@ -1466,7 +1476,7 @@ ${analysis.clarificationQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n')}
 
                 // 生成完成后，让 AI 总结图片内容
                 let imageSummary = `分析完成！我已根据识别出的设计风格，为您生成了这套${analysis.category || '设计方案'}。`
-                
+
                 if (imageUrl && hasImages) {
                     try {
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'

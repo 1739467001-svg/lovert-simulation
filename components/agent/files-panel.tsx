@@ -41,10 +41,10 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
     const loadFiles = async () => {
         setIsLoading(true)
         try {
-            const url = filterType === 'all' 
+            const url = filterType === 'all'
                 ? `/api/files?projectId=${projectId}`
                 : `/api/files?projectId=${projectId}&fileType=${filterType}`
-            
+
             const response = await fetch(url)
             if (response.ok) {
                 const data = await response.json()
@@ -76,7 +76,15 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
     // 下载文件
     const handleDownload = async (url: string, filename: string) => {
         try {
-            const response = await fetch(url)
+            // For external URLs that might not have CORS headers, use a more direct method
+            // If it's a known problematic domain or we want to be safe, use the proxy
+            const downloadUrl = url.startsWith('http') && !url.includes(window.location.host)
+                ? `/api/image-proxy?url=${encodeURIComponent(url)}`
+                : url;
+
+            const response = await fetch(downloadUrl)
+            if (!response.ok) throw new Error('Fetch failed')
+
             const blob = await response.blob()
             const link = document.createElement('a')
             link.href = URL.createObjectURL(blob)
@@ -87,6 +95,8 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
             URL.revokeObjectURL(link.href)
         } catch (error) {
             console.error('Download failed:', error)
+            // Fallback: Try opening in a new tab if blob download fails
+            window.open(url, '_blank')
         }
     }
 
@@ -126,8 +136,8 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
 
     if (!showFiles) return null
 
-    const filteredFiles = filterType === 'all' 
-        ? files 
+    const filteredFiles = filterType === 'all'
+        ? files
         : files.filter(f => f.fileType === filterType)
 
     return (
@@ -152,41 +162,37 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
                 <div className="flex items-center gap-1 px-4 py-3 border-b border-gray-100">
                     <button
                         onClick={() => setFilterType('all')}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                            filterType === 'all'
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${filterType === 'all'
                                 ? 'bg-gray-900 text-white'
                                 : 'text-gray-600 hover:bg-gray-100'
-                        }`}
+                            }`}
                     >
                         全部
                     </button>
                     <button
                         onClick={() => setFilterType('image')}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                            filterType === 'image'
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${filterType === 'image'
                                 ? 'bg-gray-900 text-white'
                                 : 'text-gray-600 hover:bg-gray-100'
-                        }`}
+                            }`}
                     >
                         图片
                     </button>
                     <button
                         onClick={() => setFilterType('video')}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                            filterType === 'video'
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${filterType === 'video'
                                 ? 'bg-gray-900 text-white'
                                 : 'text-gray-600 hover:bg-gray-100'
-                        }`}
+                            }`}
                     >
                         视频
                     </button>
                     <button
                         onClick={() => setFilterType('3d')}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                            filterType === '3d'
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${filterType === '3d'
                                 ? 'bg-gray-900 text-white'
                                 : 'text-gray-600 hover:bg-gray-100'
-                        }`}
+                            }`}
                     >
                         3D
                     </button>
@@ -214,15 +220,15 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
                                     <div className="flex items-start gap-3">
                                         <div className="w-16 h-16 rounded-lg overflow-hidden bg-gray-100 shrink-0 flex items-center justify-center">
                                             {file.fileType === 'image' ? (
-                                                <img 
-                                                    src={file.fileUrl} 
-                                                    alt="preview" 
+                                                <img
+                                                    src={file.fileUrl}
+                                                    alt="preview"
                                                     className="w-full h-full object-cover"
                                                 />
                                             ) : file.fileType === 'video' && file.thumbnail ? (
-                                                <img 
-                                                    src={file.thumbnail} 
-                                                    alt="preview" 
+                                                <img
+                                                    src={file.thumbnail}
+                                                    alt="preview"
                                                     className="w-full h-full object-cover"
                                                 />
                                             ) : (
@@ -247,7 +253,7 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
                                                     {formatTime(file.createdAt)}
                                                 </span>
                                             </div>
-                                            
+
                                             {file.prompt && (
                                                 <p className="text-xs text-gray-600 line-clamp-2 mb-2">
                                                     {file.prompt}
@@ -274,7 +280,7 @@ export function FilesPanel({ projectId }: FilesPanelProps) {
                                     <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                         <button
                                             onClick={() => handleDownload(
-                                                file.fileUrl, 
+                                                file.fileUrl,
                                                 `lovart-${file.fileType}-${file.id}.${file.fileType === 'video' ? 'mp4' : file.fileType === '3d' ? 'glb' : 'png'}`
                                             )}
                                             className="w-6 h-6 flex items-center justify-center bg-white hover:bg-gray-100 text-gray-600 rounded shadow-sm transition-colors"

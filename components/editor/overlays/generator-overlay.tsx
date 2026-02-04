@@ -23,6 +23,9 @@ interface GeneratorOverlayProps {
 // 图像模型列表 - Reference from API route
 const IMAGE_MODELS = [
     { id: 'alibaba-qwen-max', name: 'Alibaba Qwen Max', badge: 'Default', icon: '🌟' },
+    { id: 'zaiwen-nano-banana', name: 'Zaiwen Nano 4K', badge: 'PRO', icon: '🍌' },
+    { id: 'zaiwen-seedream', name: 'Zaiwen Seedream', badge: 'Fast', icon: '🚀' },
+    { id: 'zaiwen-flux', name: 'Zaiwen Flux 2', badge: 'PRO', icon: '⚡' },
     { id: 'gemini-3-pro-image-preview', name: 'Nano Banana Pro', badge: 'PRO', icon: '🍌' },
     { id: 'volcengine-doubao', name: 'Doubao Seedream', badge: 'Fast', icon: '🚀' },
     { id: 'kling-v1-6', name: 'Kling 1.6', badge: 'Video', icon: '🎬' },

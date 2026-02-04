@@ -5,6 +5,7 @@ import { AlibabaProvider } from './alibaba'
 import { OpenAICompatibleProvider } from './openai-compatible'
 import { VolcengineProvider } from './volcengine'
 import { GoogleGeminiProvider } from './google-gemini'
+import { ZaiwenProvider } from './zaiwen'
 
 export class ModelRouter {
     private providers: Map<string, any> = new Map()
@@ -45,6 +46,10 @@ export class ModelRouter {
 
         if (process.env.ARK_API_KEY) {
             this.providers.set('volcengine', new VolcengineProvider())
+        }
+
+        if (process.env.ZAIWEN_API_KEY) {
+            this.providers.set('zaiwen', new ZaiwenProvider())
         }
 
         console.log('[ModelRouter] Initialized providers:', Array.from(this.providers.keys()))
@@ -141,6 +146,25 @@ export class ModelRouter {
                 }
                 return await volcProvider3D.generate3D(prompt, options)
 
+            case ModelType.ZAIWEN_NANO_BANANA:
+            case ModelType.ZAIWEN_SEEDREAM:
+            case ModelType.ZAIWEN_FLUX:
+                if (!this.providers.has('zaiwen')) {
+                    throw new Error('Zaiwen AI API key not configured. Please add ZAIWEN_API_KEY to .env.local')
+                }
+                const zaiwenOptions = { ...options, style: modelType }
+                return await this.providers.get('zaiwen').generate(prompt, zaiwenOptions)
+
+            case ModelType.VEO_3_1:
+            case ModelType.SORA_2:
+            case ModelType.VEO_3_FAST:
+                if (!this.providers.has('zaiwen')) {
+                    throw new Error('Zaiwen AI API key not configured. Please add ZAIWEN_API_KEY to .env.local')
+                }
+                const zaiwenVideoProvider = this.providers.get('zaiwen') as any
+                const zaiwenVideoOptions = { ...options, style: modelType }
+                return await zaiwenVideoProvider.generateVideo(prompt, zaiwenVideoOptions)
+
             default:
                 throw new Error(`Unknown model type: ${modelType}`)
         }
@@ -165,6 +189,17 @@ export class ModelRouter {
             available.push(ModelType.VOLCENGINE_DOUBAO)
             available.push(ModelType.VOLCENGINE_DOUBAO_VIDEO)
             available.push(ModelType.VOLCENGINE_DOUBAO_3D)
+        }
+
+        if (this.providers.has('zaiwen')) {
+            available.push(
+                ModelType.ZAIWEN_NANO_BANANA,
+                ModelType.ZAIWEN_SEEDREAM,
+                ModelType.ZAIWEN_FLUX,
+                ModelType.VEO_3_1,
+                ModelType.SORA_2,
+                ModelType.VEO_3_FAST
+            )
         }
 
         return available

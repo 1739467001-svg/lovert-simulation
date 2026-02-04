@@ -68,7 +68,13 @@ export enum ModelType {
     NEWCOIN_GEMINI = 'gemini-3-pro-image-preview',  // Gemini 3 Pro Image (Nano Banana Pro)
     VOLCENGINE_DOUBAO = 'volcengine-doubao',
     VOLCENGINE_DOUBAO_VIDEO = 'volcengine-doubao-video',
-    VOLCENGINE_DOUBAO_3D = 'volcengine-doubao-3d'
+    VOLCENGINE_DOUBAO_3D = 'volcengine-doubao-3d',
+    ZAIWEN_NANO_BANANA = 'zaiwen-nano-banana',
+    ZAIWEN_SEEDREAM = 'zaiwen-seedream',
+    ZAIWEN_FLUX = 'zaiwen-flux',
+    VEO_3_1 = 'veo-3.1',
+    SORA_2 = 'sora-2-pro',
+    VEO_3_FAST = 'veo-3.1-fast'
 }
 
 // Model Configuration
@@ -159,6 +165,54 @@ export const MODEL_CONFIG = {
         description: 'Doubao-Seed3D 2.0 最新版 - 图片转3D模型',
         maxWidth: 1024,
         maxHeight: 1024,
+        estimatedTime: '30-60s'
+    },
+    [ModelType.ZAIWEN_NANO_BANANA]: {
+        displayName: 'Nano Banana Pro 4K',
+        provider: 'Zaiwen AI',
+        description: '最高质量图像生成，支持4K精细画质',
+        maxWidth: 4096,
+        maxHeight: 4096,
+        estimatedTime: '20-40s'
+    },
+    [ModelType.ZAIWEN_SEEDREAM]: {
+        displayName: 'Seedream 4.0 Pro',
+        provider: 'Zaiwen AI',
+        description: 'Seedream 4.0 最新版 - 电影级视觉效果',
+        maxWidth: 2048,
+        maxHeight: 2048,
+        estimatedTime: '15-30s'
+    },
+    [ModelType.ZAIWEN_FLUX]: {
+        displayName: 'FLUX.2 Pro',
+        provider: 'Zaiwen AI',
+        description: 'FLUX 系列顶级模型 - 极致写实与构图',
+        maxWidth: 2048,
+        maxHeight: 2048,
+        estimatedTime: '20-40s'
+    },
+    [ModelType.VEO_3_1]: {
+        displayName: 'Veo 3.1',
+        provider: 'Zaiwen AI',
+        description: 'Google 最新 Veo 3.1 视频模型',
+        maxWidth: 1920,
+        maxHeight: 1080,
+        estimatedTime: '60-120s'
+    },
+    [ModelType.SORA_2]: {
+        displayName: 'Sora 2',
+        provider: 'Zaiwen AI',
+        description: 'OpenAI 最新 Sora 2 视频模型',
+        maxWidth: 1920,
+        maxHeight: 1080,
+        estimatedTime: '60-120s'
+    },
+    [ModelType.VEO_3_FAST]: {
+        displayName: 'Veo 3.1 Fast',
+        provider: 'Zaiwen AI',
+        description: 'Google Veo 3.1 极速版',
+        maxWidth: 1920,
+        maxHeight: 1080,
         estimatedTime: '30-60s'
     }
 }

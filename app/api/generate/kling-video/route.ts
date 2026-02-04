@@ -7,13 +7,13 @@ import { createVideoToAudioTask, waitForVideoToAudioTask } from '@/lib/api/kling
  */
 export async function POST(request: NextRequest) {
     try {
-        const { 
-            prompt, 
+        const {
+            prompt,
             model,
             negativePrompt,
-            referenceImages, 
+            referenceImages,
             referenceVideos,
-            aspectRatio, 
+            aspectRatio,
             duration,
             mode,
             firstFrame,
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
 
         const accessKey = process.env.KLING_ACCESS_KEY
         const secretKey = process.env.KLING_SECRET_KEY
-        
+
         if (!accessKey || !secretKey) {
             return NextResponse.json({ error: 'Kling API keys not configured' }, { status: 500 })
         }
@@ -44,11 +44,12 @@ export async function POST(request: NextRequest) {
         // 判断使用哪种视频生成 API
         const isOmniVideo = model === 'kling-video-o1'
         const isText2Video = (model?.startsWith('kling-v') && model !== 'kling-video-o1') || model === 'volcengine-doubao-video'
-        
+        const isZaiwenVideo = model?.startsWith('zaiwen-video')
+
         // 多图参考生视频：3-4张图片时自动使用 Multi-Image2Video API（仅 kling-v1-6 支持）
         const hasMultipleImages = referenceImages && referenceImages.length >= 3 && referenceImages.length <= 4
         const isMultiImage2Video = hasMultipleImages && isText2Video
-        
+
         // 图生视频：1-2张图片时使用 Image2Video API
         const isImage2Video = referenceImages && referenceImages.length > 0 && referenceImages.length <= 2 && isText2Video && !isMultiImage2Video
 
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
             if (addAudio) {
                 try {
                     console.log('[Kling Multi-Image2Video] Adding audio to video...')
-                    
+
                     const audioResult = await addAudioToVideo({
                         videoUrl: videos[0].url,
                         prompt,
@@ -125,11 +126,11 @@ export async function POST(request: NextRequest) {
                         bgmPrompt,
                         asmrMode
                     })
-                    
+
                     finalVideoUrl = audioResult.videoUrl
                     audioUrlMp3 = audioResult.audioUrlMp3
                     audioUrlWav = audioResult.audioUrlWav
-                    
+
                     console.log('[Kling Multi-Image2Video] Audio added successfully')
                 } catch (audioError: any) {
                     console.error('[Kling Multi-Image2Video] Failed to add audio:', audioError)
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
             let finalPrompt = prompt || ''
             if (finalPrompt.length > 2500) {
                 console.log(`[Kling Image2Video] Prompt too long (${finalPrompt.length} chars), truncating to 2500...`)
-                
+
                 // 尝试提取用户原始需求（通常在 "User request:" 之后）
                 const userRequestMatch = finalPrompt.match(/User request:\s*(.+?)(?:\.|$)/i)
                 if (userRequestMatch) {
@@ -178,7 +179,7 @@ export async function POST(request: NextRequest) {
 
             // 可灵 API 限制：当使用尾帧时，不能开启音效
             const finalSound = imageTail ? 'off' : (sound !== undefined ? sound : 'on')
-            
+
             if (imageTail && finalSound === 'off') {
                 console.log('[Kling Image2Video] Using tail frame, sound disabled (API limitation)')
             }
@@ -225,7 +226,7 @@ export async function POST(request: NextRequest) {
             if (addAudio) {
                 try {
                     console.log('[Kling Image2Video] Adding audio to video...')
-                    
+
                     const audioResult = await addAudioToVideo({
                         videoUrl: videos[0].url,
                         prompt,
@@ -233,11 +234,11 @@ export async function POST(request: NextRequest) {
                         bgmPrompt,
                         asmrMode
                     })
-                    
+
                     finalVideoUrl = audioResult.videoUrl
                     audioUrlMp3 = audioResult.audioUrlMp3
                     audioUrlWav = audioResult.audioUrlWav
-                    
+
                     console.log('[Kling Image2Video] Audio added successfully')
                 } catch (audioError: any) {
                     console.error('[Kling Image2Video] Failed to add audio:', audioError)
@@ -264,19 +265,19 @@ export async function POST(request: NextRequest) {
 
             if (referenceImages && referenceImages.length > 0) {
                 imageList = []
-                
+
                 for (let i = 0; i < Math.min(referenceImages.length, 7); i++) {
                     const img = referenceImages[i]
                     const cleanedImage = img.startsWith('data:') ? cleanBase64(img) : img
                     imageList.push({ image_url: cleanedImage })
-                    
+
                     // 在提示词中引用图片
                     enhancedPrompt = enhancedPrompt.replace(
                         new RegExp(`\\[image${i + 1}\\]`, 'g'),
                         `<<<image_${i + 1}>>>`
                     )
                 }
-                
+
                 // 如果提示词中没有引用图片，自动添加
                 if (!enhancedPrompt.includes('<<<image_')) {
                     enhancedPrompt = `参考图片: <<<image_1>>>. ${enhancedPrompt}`
@@ -301,7 +302,7 @@ export async function POST(request: NextRequest) {
 
             if (referenceVideos && referenceVideos.length > 0) {
                 videoList = []
-                
+
                 for (let i = 0; i < Math.min(referenceVideos.length, 1); i++) { // 最多1个视频
                     const video = referenceVideos[i]
                     videoList.push({
@@ -309,7 +310,7 @@ export async function POST(request: NextRequest) {
                         refer_type: video.type || 'feature', // feature=特征参考, base=待编辑
                         keep_original_sound: video.keepSound ? 'yes' : 'no'
                     })
-                    
+
                     // 在提示词中引用视频
                     enhancedPrompt = enhancedPrompt.replace(
                         new RegExp(`\\[video${i + 1}\\]`, 'g'),
@@ -364,7 +365,7 @@ export async function POST(request: NextRequest) {
             if (addAudio) {
                 try {
                     console.log('[Kling Omni-Video] Adding audio to video...')
-                    
+
                     const audioResult = await addAudioToVideo({
                         videoUrl: videos[0].url,
                         prompt: enhancedPrompt,
@@ -372,11 +373,11 @@ export async function POST(request: NextRequest) {
                         bgmPrompt,
                         asmrMode
                     })
-                    
+
                     finalVideoUrl = audioResult.videoUrl
                     audioUrlMp3 = audioResult.audioUrlMp3
                     audioUrlWav = audioResult.audioUrlWav
-                    
+
                     console.log('[Kling Omni-Video] Audio added successfully')
                 } catch (audioError: any) {
                     console.error('[Kling Omni-Video] Failed to add audio:', audioError)
@@ -449,7 +450,7 @@ export async function POST(request: NextRequest) {
             if (addAudio) {
                 try {
                     console.log('[Kling Text2Video] Adding audio to video...')
-                    
+
                     const audioResult = await addAudioToVideo({
                         videoUrl: videos[0].url,
                         prompt,
@@ -457,11 +458,11 @@ export async function POST(request: NextRequest) {
                         bgmPrompt,
                         asmrMode
                     })
-                    
+
                     finalVideoUrl = audioResult.videoUrl
                     audioUrlMp3 = audioResult.audioUrlMp3
                     audioUrlWav = audioResult.audioUrlWav
-                    
+
                     console.log('[Kling Text2Video] Audio added successfully')
                 } catch (audioError: any) {
                     console.error('[Kling Text2Video] Failed to add audio:', audioError)
@@ -478,6 +479,27 @@ export async function POST(request: NextRequest) {
                 success: true
             })
 
+        } else if (isZaiwenVideo) {
+            // 使用 Zaiwen Video API
+            console.log(`[Zaiwen Video] Generating video with model: ${model}`)
+
+            const { modelRouter } = await import('@/lib/models/router')
+            const { ModelType } = await import('@/lib/models/types')
+
+            const modelType = model === 'veo-3.1' ? ModelType.VEO_3_1 :
+                model === 'sora-2-pro' ? ModelType.SORA_2 :
+                    ModelType.VEO_3_FAST
+
+            const result = await modelRouter.generate(prompt, modelType, {
+                aspectRatio,
+                referenceImages: referenceImages || (firstFrame ? [firstFrame] : [])
+            })
+
+            return NextResponse.json({
+                videoUrl: result.videoUrl,
+                model: model,
+                success: true
+            })
         } else {
             return NextResponse.json({ error: 'Invalid video model' }, { status: 400 })
         }
@@ -539,40 +561,40 @@ async function addAudioToVideo(params: {
  */
 function generateSoundEffectPrompt(videoPrompt: string): string {
     const prompt = videoPrompt.toLowerCase()
-    
+
     // 根据关键词生成音效提示
     if (prompt.includes('春节') || prompt.includes('新年') || prompt.includes('过年')) {
         return '鞭炮声、烟花爆炸声、欢快的人群声'
     }
-    
+
     if (prompt.includes('海浪') || prompt.includes('海边') || prompt.includes('海滩')) {
         return '海浪拍打声、海鸥叫声、海风声'
     }
-    
+
     if (prompt.includes('森林') || prompt.includes('树林') || prompt.includes('自然')) {
         return '鸟鸣声、树叶沙沙声、溪流声'
     }
-    
+
     if (prompt.includes('城市') || prompt.includes('街道') || prompt.includes('马路')) {
         return '汽车声、人群声、城市环境音'
     }
-    
+
     if (prompt.includes('雨') || prompt.includes('下雨')) {
         return '雨滴声、雷声、雨水拍打声'
     }
-    
+
     if (prompt.includes('风') || prompt.includes('刮风')) {
         return '风声、呼啸声'
     }
-    
+
     if (prompt.includes('火') || prompt.includes('燃烧')) {
         return '火焰燃烧声、噼啪声'
     }
-    
+
     if (prompt.includes('水') || prompt.includes('流水')) {
         return '流水声、水滴声'
     }
-    
+
     // 默认环境音
     return '自然环境音、氛围音效'
 }
@@ -582,36 +604,36 @@ function generateSoundEffectPrompt(videoPrompt: string): string {
  */
 function generateBgmPrompt(videoPrompt: string): string {
     const prompt = videoPrompt.toLowerCase()
-    
+
     // 根据关键词生成配乐提示
     if (prompt.includes('春节') || prompt.includes('新年') || prompt.includes('过年')) {
         return '欢快的中国传统音乐、喜庆的节日音乐'
     }
-    
+
     if (prompt.includes('浪漫') || prompt.includes('爱情') || prompt.includes('情侣')) {
         return '浪漫的钢琴曲、温柔的旋律'
     }
-    
+
     if (prompt.includes('激动') || prompt.includes('激烈') || prompt.includes('运动')) {
         return '激昂的音乐、节奏感强的配乐'
     }
-    
+
     if (prompt.includes('悲伤') || prompt.includes('忧郁') || prompt.includes('伤感')) {
         return '忧伤的音乐、缓慢的旋律'
     }
-    
+
     if (prompt.includes('科技') || prompt.includes('未来') || prompt.includes('现代')) {
         return '电子音乐、科技感配乐'
     }
-    
+
     if (prompt.includes('自然') || prompt.includes('森林') || prompt.includes('田园')) {
         return '轻柔的自然音乐、田园风格配乐'
     }
-    
+
     if (prompt.includes('恐怖') || prompt.includes('惊悚') || prompt.includes('黑暗')) {
         return '紧张的音乐、悬疑配乐'
     }
-    
+
     // 默认轻音乐
     return '轻柔的背景音乐、氛围配乐'
 }

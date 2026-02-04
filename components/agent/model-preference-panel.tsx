@@ -15,6 +15,12 @@ interface ModelOption {
 const MODEL_OPTIONS: ModelOption[] = [
     // Image Models (Gemini Preferred)
     { id: 'gemini-2.5-flash-image', name: 'Gemini 3 Pro Image', description: 'Google Gemini 3 Pro - 高质量图像生成', speed: '15s', category: 'image' },
+
+    // Zaiwen Models (Pinned)
+    { id: 'zaiwen-nano-banana', name: 'Nano Banana Pro 4K', description: '最高质量图像生成，支持4K精细画质 - 在问 AI', speed: '30s', category: 'image' },
+    { id: 'zaiwen-seedream', name: 'Seedream 4.0 Pro', description: 'Seedream 4.0 最新版 - 电影级视觉效果 - 在问 AI', speed: '20s', category: 'image' },
+    { id: 'zaiwen-flux', name: 'FLUX.2 Pro', description: 'FLUX 系列顶级模型 - 极致写实与构图 - 在问 AI', speed: '30s', category: 'image' },
+
     { id: 'alibaba-qwen-max', name: 'Qwen Image Max', description: 'Alibaba\'s most professional design model.', speed: '10s', category: 'image' },
     { id: 'volcengine-doubao', name: 'Doubao Seedream 5.0', description: 'Doubao-Seedream 5.0 最新版 - 火山引擎绘图', speed: '15s', category: 'image' },
     { id: 'kling-image-o1', name: 'Kling Omni-Image', description: '可灵 Omni-Image (O1) - 多模态智能生成', speed: '25s', category: 'image' },
@@ -26,6 +32,10 @@ const MODEL_OPTIONS: ModelOption[] = [
     // Video Models
     { id: 'kling-video-o1', name: 'Kling Omni-Video', description: '可灵 Omni-Video (O1) - 多模态视频生成', speed: '60s', category: 'video' },
     { id: 'volcengine-doubao-video', name: 'Doubao Seedance 1.5 Pro', description: 'Doubao-Seedance 1.5 Pro 最新版 - 有声视频生成', speed: '300s', category: 'video' },
+    { id: 'veo-3.1', name: 'Veo 3.1', description: 'Google 最新 Veo 3.1 视频模型 - 在问 AI', speed: '180s', category: 'video' },
+    { id: 'sora-2-pro', name: 'Sora 2', description: 'OpenAI 最新 Sora 2 视频模型 - 在问 AI', speed: '180s', category: 'video' },
+    { id: 'veo-3.1-fast', name: 'Veo 3.1 Fast', description: 'Google Veo 3.1 极速版 - 在问 AI', speed: '60s', category: 'video' },
+    { id: 'volcengine-doubao-video-2', name: 'Doubao Seedance 2.0', description: '字节跳动最新视频模型', speed: '180s', category: 'video' },
     { id: 'kling-v2-6', name: 'Kling V2.6', description: '可灵 V2.6 - 文生视频（支持声音）', speed: '300s', category: 'video' },
     { id: 'kling-v2-5-turbo', name: 'Kling V2.5 Turbo', description: '可灵 V2.5 Turbo - 快速文生视频', speed: '180s', category: 'video' },
     { id: 'kling-v2-1-master', name: 'Kling V2.1 Master', description: '可灵 V2.1 Master - 高质量文生视频', speed: '180s', category: 'video' },
@@ -106,12 +116,11 @@ export function ModelPreferencePanel({ isOpen, onClose }: { isOpen: boolean; onC
                                     onClose()
                                 }}
                                 disabled={autoModelSelection}
-                                className={`w-full flex items-start gap-3 p-3 rounded-lg border transition-all text-left ${
-                                    autoModelSelection 
-                                        ? 'opacity-50 cursor-not-allowed border-gray-200 bg-gray-50'
-                                        : isSelected
-                                            ? 'border-[#147DFF] bg-[#E6F2FF]'
-                                            : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                                className={`w-full flex items-start gap-3 p-3 rounded-lg border transition-all text-left ${autoModelSelection
+                                    ? 'opacity-50 cursor-not-allowed border-gray-200 bg-gray-50'
+                                    : isSelected
+                                        ? 'border-[#147DFF] bg-[#E6F2FF]'
+                                        : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                                     }`}
                             >
                                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-500 shrink-0 flex items-center justify-center">
@@ -143,15 +152,13 @@ export function ModelPreferencePanel({ isOpen, onClose }: { isOpen: boolean; onC
                             <span className="text-xs font-medium text-gray-700">自动选择模型</span>
                             <span className="text-[10px] text-gray-400">AI 自动选择最合适的模型</span>
                         </div>
-                        <button 
+                        <button
                             onClick={toggleAutoModelSelection}
-                            className={`w-10 h-5 rounded-full relative transition-colors ${
-                                autoModelSelection ? 'bg-[#147DFF]' : 'bg-gray-200'
-                            }`}
+                            className={`w-10 h-5 rounded-full relative transition-colors ${autoModelSelection ? 'bg-[#147DFF]' : 'bg-gray-200'
+                                }`}
                         >
-                            <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${
-                                autoModelSelection ? 'left-[22px]' : 'left-0.5'
-                            }`} />
+                            <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${autoModelSelection ? 'left-[22px]' : 'left-0.5'
+                                }`} />
                         </button>
                     </div>
                 </div>

@@ -25,6 +25,9 @@ export function ModelSelector() {
         ModelType.ALIBABA_QWEN_MAX,
         ModelType.ALIBABA_QWEN_EDIT,
         ModelType.VOLCENGINE_DOUBAO,
+        ModelType.ZAIWEN_NANO_BANANA,
+        ModelType.ZAIWEN_SEEDREAM,
+        ModelType.ZAIWEN_FLUX,
         ModelType.REPLICATE_FLUX_PRO,
         ModelType.REPLICATE_FLUX_SCHNELL,
         ModelType.OPENAI_DALLE3
