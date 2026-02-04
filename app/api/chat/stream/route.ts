@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { AGENT_PERSONAS } from '@/lib/agent/personas-v3'
 import { detectSkill, generateSkillPrompt, LOVART_SKILLS } from '@/lib/skills/skill-definitions'
+import { VolcengineProvider } from '@/lib/models/volcengine'
 
 /**
  * Streaming Chat API with SSE (Server-Sent Events)
@@ -484,51 +485,89 @@ export async function POST(request: NextRequest) {
                     })
 
                     // 网络搜索步骤（如果启用了联网模式）
+                    let arcSearchResults: any[] = []
                     let searchImages: string[] = []
                     if (networkMode && !hasImages) {
                         try {
                             controller.enqueue(sendEvent('step', {
-                                step: 'searching',
-                                title: '联网搜索参考图片',
-                                content: `正在网络上搜索"${effectiveMessage}"相关的设计参考...`,
+                                step: 'thinking',
+                                title: '启动联网搜索',
+                                content: `正在使用火山引擎联网搜索分析"${effectiveMessage}"...`,
                                 isLoading: true
                             }))
 
-                            const searchResponse = await fetch(`${request.nextUrl.origin}/api/search`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    query: `${effectiveMessage} design inspiration`,
-                                    type: 'image',
-                                    limit: 6
-                                })
-                            })
+                            const volcengine = new VolcengineProvider()
 
-                            if (searchResponse.ok) {
-                                const searchResult = await searchResponse.json()
-                                searchImages = searchResult.images?.map((img: any) => img.url).slice(0, 6) || []
+                            await volcengine.chatStream(
+                                [
+                                    {
+                                        role: 'system',
+                                        content: `你是AI个人助手，需实现“边想边搜边答”，核心规则如下：
+1. 若问题涉及“时效性、知识盲区、信息不足”，必须调用web_search；
+2. 思考时需说明“是否需要搜索”“为什么搜”“搜索关键词是什么”。
+3. 优先使用搜索到的资料，引用格式为[1] (URL地址)；
+4. 结尾需列出所有参考资料。`
+                                    },
+                                    { role: 'user', content: effectiveMessage }
+                                ],
+                                {
+                                    onDelta: (chunk) => {
+                                        const chunkType = chunk.type || ''
 
-                                if (searchImages.length > 0) {
-                                    controller.enqueue(sendEvent('step', {
-                                        step: 'gallery',
-                                        title: `找到 ${searchImages.length} 张参考图片`,
-                                        images: searchImages,
-                                        isExpanded: true
-                                    }))
-
-                                    await prisma.message.create({
-                                        data: {
-                                            projectId,
-                                            role: 'agent',
-                                            content: `我从网络上找到了 ${searchImages.length} 张相关的设计参考图片`,
-                                            type: 'gallery',
-                                            metadata: JSON.stringify({ images: searchImages })
+                                        // 思考过程
+                                        if (chunkType === 'response.reasoning_summary_text.delta') {
+                                            safeSend('step', {
+                                                step: 'thinking',
+                                                title: 'AI 思考中',
+                                                content: chunk.delta || ''
+                                            })
                                         }
-                                    })
+
+                                        // 搜索状态
+                                        else if (chunkType.includes('web_search_call')) {
+                                            if (chunkType.includes('in_progress')) {
+                                                safeSend('step', {
+                                                    step: 'searching',
+                                                    title: '正在联网搜索',
+                                                    content: '正在查询实时公开网络信息...',
+                                                    isLoading: true
+                                                })
+                                            } else if (chunkType.includes('completed')) {
+                                                safeSend('step', {
+                                                    step: 'searching',
+                                                    title: '搜索完成',
+                                                    isLoading: false
+                                                })
+                                            }
+                                        }
+
+                                        // 搜索关键词
+                                        else if (chunkType === 'response.output_item.done') {
+                                            const item = chunk.item
+                                            if (item && item.id?.startsWith('ws_') && item.action?.query) {
+                                                safeSend('step', {
+                                                    step: 'thinking',
+                                                    title: '搜索关键词',
+                                                    content: `本次搜索关键词：${item.action.query}`
+                                                })
+                                            }
+                                        }
+
+                                        // 最终回答的文本片段
+                                        else if (chunkType === 'response.output_text.delta') {
+                                            // 可以在这里累积文本，或者直接发送给前端
+                                            // 对于 Lovart 的 UI，我们可能需要特殊处理
+                                        }
+                                    }
                                 }
-                            }
+                            )
+
+                            // 注意：这里的 chatStream 是流式的，上面的逻辑需要与外层控制流协调
+                            // 为了简化，这里我们仅使用它进行联网搜索和分析，
+                            // 然后继续原来的图片生成流程。
+
                         } catch (e) {
-                            console.error('[StreamChat] Search error:', e)
+                            console.error('[StreamChat] Ark Search error:', e)
                         }
                     }
 
@@ -804,12 +843,9 @@ export async function POST(request: NextRequest) {
                     }
 
                     // 生成完成后，让 AI 分析并总结设计方案
-                    let summary = skillOutputType === 'video'
-                        ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
-                        : skillOutputType === '3d'
-                            ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
-                            : skillUsed && detectedSkill
-                                ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
+                    let summary = (skillOutputType === 'video') ? `完成！我已使用 ${modelDisplayName} 为您生成了视频。`
+                        : (skillOutputType === '3d') ? `完成！我已使用 ${modelDisplayName} 为您生成了3D模型。`
+                            : (skillUsed && detectedSkill) ? `完成！我已使用【${detectedSkill.name}】为您生成了专业的${detectedSkill.category}。`
                                 : `完成！我已使用 ${modelDisplayName} 为您生成了设计。`
 
                     // 如果生成了图片，使用 AI 分析图片内容并生成详细说明
@@ -1087,7 +1123,7 @@ export async function POST(request: NextRequest) {
                         chatHistory.forEach(h => {
                             messages.push({
                                 role: h.role,
-                                content: h.content
+                                content: h.content || ''
                             })
                         })
 

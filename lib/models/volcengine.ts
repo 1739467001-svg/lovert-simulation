@@ -1,6 +1,32 @@
-import { ModelProvider, GenerationOptions, GenerationResult } from './types'
+import { ModelProvider, GenerationOptions, GenerationResult, Message } from './types'
 import crypto from 'crypto'
 import { createCanvas, loadImage } from 'canvas'
+
+export interface ResponseMessage {
+    role: 'user' | 'assistant' | 'system'
+    content: any[]
+}
+
+export interface ResponseTool {
+    type: string
+    max_keyword?: number
+    limit?: number
+    sources?: string[]
+    user_location?: {
+        type: string
+        country: string
+        region: string
+        city: string
+    }
+}
+
+export interface ResponseChoice {
+    message: {
+        role: string
+        content: any[]
+    }
+    finish_reason: string
+}
 
 export class VolcengineProvider implements ModelProvider {
     name = 'Volcano Engine'
@@ -14,6 +40,97 @@ export class VolcengineProvider implements ModelProvider {
         this.visualApiKey = process.env.VOLCENGINE_VISUAL_API_KEY || this.apiKey
         this.accessKeyId = process.env.VOLCENGINE_ACCESS_KEY_ID || ''
         this.secretAccessKey = process.env.VOLCENGINE_SECRET_ACCESS_KEY || ''
+    }
+
+    /**
+     * Volcengine Ark Responses API (Streaming)
+     * Supports web_search tool
+     */
+    async chatStream(
+        messages: Message[],
+        options: {
+            model?: string
+            tools?: ResponseTool[]
+            stream?: boolean
+            onDelta?: (chunk: any) => void
+        } = {}
+    ) {
+        if (!this.apiKey) {
+            throw new Error('Volcengine ARK API Key not configured')
+        }
+
+        const model = options.model || process.env.VOLCENGINE_TEXT_MODEL || 'doubao-seed-1-6-250615'
+        const baseUrl = process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'
+
+        // Format messages for Responses API
+        const formattedMessages = messages.map(msg => ({
+            role: msg.role === 'agent' ? 'assistant' : msg.role,
+            content: [
+                {
+                    type: 'input_text',
+                    text: msg.content
+                }
+            ]
+        }))
+
+        const body = {
+            model,
+            input: formattedMessages,
+            tools: options.tools || [
+                {
+                    type: 'web_search',
+                    max_keyword: 3
+                }
+            ],
+            stream: options.stream !== false
+        }
+
+        const response = await fetch(`${baseUrl}/responses`, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${this.apiKey}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(body)
+        })
+
+        if (!response.ok) {
+            const errorText = await response.text()
+            throw new Error(`Volcengine Responses API error: ${response.status} - ${errorText}`)
+        }
+
+        if (options.stream === false) {
+            const result = await response.json()
+            return result
+        }
+
+        const reader = response.body?.getReader()
+        if (!reader) throw new Error('Failed to get stream reader')
+
+        const decoder = new TextDecoder()
+        let buffer = ''
+
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+
+            buffer += decoder.decode(value, { stream: true })
+            const lines = buffer.split('\n')
+            buffer = lines.pop() || ''
+
+            for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                    const data = line.slice(6)
+                    if (data === '[DONE]') continue
+                    try {
+                        const parsed = JSON.parse(data)
+                        options.onDelta?.(parsed)
+                    } catch (e) {
+                        console.error('Failed to parse SSE data:', data, e)
+                    }
+                }
+            }
+        }
     }
 
     // 生成火山引擎签名
@@ -576,7 +693,9 @@ export class VolcengineProvider implements ModelProvider {
                 provider: 'Volcano Engine',
                 generationTime: Date.now() - startTime,
                 revisedPrompt: prompt,
-                usage: taskResult.usage
+                metadata: {
+                    usage: taskResult.usage
+                }
             }
 
         } catch (error: any) {
@@ -1396,7 +1515,7 @@ export class VolcengineProvider implements ModelProvider {
                 referenceImage: imageUrls[0]
             })
 
-            return result.imageUrl
+            return result.imageUrl || ''
         } catch (error: any) {
             console.error('[VolcengineProvider] Edit image error:', error)
             throw new Error(`Volcengine edit image failed: ${error.message}`)
@@ -1479,10 +1598,11 @@ export class VolcengineProvider implements ModelProvider {
 
         try {
             // 准备图片数据
-            let imageBase64: string
+            let imageBase64: string = ''
 
             if (imageUrl.startsWith('data:')) {
                 imageBase64 = imageUrl.split(',')[1]
+            } else {
                 // 如果是 URL，需要下载并转换为 base64
                 let imageResponse = null
                 let retries = 3
@@ -1492,7 +1612,7 @@ export class VolcengineProvider implements ModelProvider {
                         const timeoutId = setTimeout(() => controller.abort(), 20000) // Increase timeout to 20s
                         imageResponse = await fetch(imageUrl, { signal: controller.signal })
                         clearTimeout(timeoutId)
-                        if (imageResponse.ok) break
+                        if (imageResponse && imageResponse.ok) break
                     } catch (e) {
                         console.warn(`[VolcengineProvider] Image fetch failed, retrying (${retries} left)...`, e)
                     }

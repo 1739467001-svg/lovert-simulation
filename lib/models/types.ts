@@ -5,6 +5,11 @@ export interface ModelProvider {
     supportsStreaming?: boolean
 }
 
+export interface Message {
+    role: 'user' | 'agent' | 'system'
+    content: string
+}
+
 export interface GenerationOptions {
     width?: number
     height?: number
