@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 
 export function Minimap() {
     const { layers, zoom, stagePos, setZoom, setStagePos } = useCanvasStore();
-    const [isVisible, setIsVisible] = useState(true);
+    const [isVisible, setIsVisible] = useState(false);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [isDragging, setIsDragging] = useState(false);
 
@@ -27,13 +27,13 @@ export function Minimap() {
 
         // Calculate bounding box of all layers
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        
+
         layers.forEach(layer => {
             const x = layer.x;
             const y = layer.y;
             const width = (layer.width || 0) * (layer.scaleX || 1);
             const height = (layer.height || 0) * (layer.scaleY || 1);
-            
+
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             maxX = Math.max(maxX, x + width);
@@ -70,7 +70,7 @@ export function Minimap() {
             // Draw layer rectangle
             ctx.fillStyle = layer.type === 'image' || layer.type === 'video' ? '#147DFF' : '#94A3B8';
             ctx.fillRect(x, y, width, height);
-            
+
             // Draw border
             ctx.strokeStyle = '#64748B';
             ctx.lineWidth = 0.5;
@@ -80,7 +80,7 @@ export function Minimap() {
         // Draw viewport rectangle
         const windowWidth = window.innerWidth;
         const windowHeight = window.innerHeight;
-        
+
         const viewportLeft = -stagePos.x / zoom;
         const viewportTop = -stagePos.y / zoom;
         const viewportWidth = windowWidth / zoom;
@@ -94,7 +94,7 @@ export function Minimap() {
         ctx.strokeStyle = '#147DFF';
         ctx.lineWidth = 2;
         ctx.strokeRect(vpX, vpY, vpW, vpH);
-        
+
         ctx.fillStyle = 'rgba(20, 125, 255, 0.1)';
         ctx.fillRect(vpX, vpY, vpW, vpH);
 
@@ -112,13 +112,13 @@ export function Minimap() {
 
         // Calculate bounding box
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        
+
         layers.forEach(layer => {
             const x = layer.x;
             const y = layer.y;
             const width = (layer.width || 0) * (layer.scaleX || 1);
             const height = (layer.height || 0) * (layer.scaleY || 1);
-            
+
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             maxX = Math.max(maxX, x + width);
@@ -145,7 +145,7 @@ export function Minimap() {
         // Center viewport on clicked position
         const windowWidth = window.innerWidth;
         const windowHeight = window.innerHeight;
-        
+
         const newX = windowWidth / 2 - canvasX * zoom;
         const newY = windowHeight / 2 - canvasY * zoom;
 
@@ -189,7 +189,7 @@ export function Minimap() {
 
 // Toggle button for minimap
 export function MinimapToggle() {
-    const [isVisible, setIsVisible] = useState(true);
+    const [isVisible, setIsVisible] = useState(false);
     const { layers } = useCanvasStore();
 
     if (layers.length === 0) return null;
