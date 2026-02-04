@@ -68,13 +68,21 @@ export async function POST(request: NextRequest) {
             modelType = ModelType.ZAIWEN_SEEDREAM
         } else if (model === 'zaiwen-flux' || model === 'FLUX.2 Pro') {
             modelType = ModelType.ZAIWEN_FLUX
+        } else if (model === 'veo-3.1' || model === 'Veo 3.1') {
+            modelType = ModelType.VEO_3_1
+        } else if (model === 'sora-2-pro' || model === 'Sora 2') {
+            modelType = ModelType.SORA_2
+        } else if (model === 'veo-3.1-fast' || model === 'Veo 3.1 Fast') {
+            modelType = ModelType.VEO_3_FAST
         } else if (model?.startsWith('kling-') || model === 'kling-image-o1' || model === 'kling-multi-image2image' || model === 'kling-video-o1' || model === 'kling-ai-multi-shot' || model === 'kling-image-recognize') {
             // 可灵模型（包括 Omni-Image、Multi-Image2Image、Omni-Video、Text2Video、AI Multi-Shot、Image Recognize）
             useKling = true
         }
 
         // Zaiwen AI models also support native image understanding (passing as referenceImages)
-        const useZaiwen = modelType === ModelType.ZAIWEN_NANO_BANANA || modelType === ModelType.ZAIWEN_SEEDREAM || modelType === ModelType.ZAIWEN_FLUX
+        const useZaiwen = modelType === ModelType.ZAIWEN_NANO_BANANA || modelType === ModelType.ZAIWEN_SEEDREAM || modelType === ModelType.ZAIWEN_FLUX ||
+            modelType === ModelType.VEO_3_1 || modelType === ModelType.SORA_2 || modelType === ModelType.VEO_3_FAST
+        const isZaiwenVideo = modelType === ModelType.VEO_3_1 || modelType === ModelType.SORA_2 || modelType === ModelType.VEO_3_FAST
 
         // 如果有图片，使用 Vision AI 进行深度理解
         // 注意：可灵模型和 Zaiwen 模型不需要 Vision AI 分析，因为它本身支持图片理解

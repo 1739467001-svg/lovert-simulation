@@ -2,10 +2,9 @@ import { ModelType, GenerationOptions, GenerationResult, MODEL_CONFIG } from './
 import { ReplicateProvider } from './replicate'
 import { OpenAIProvider } from './openai'
 import { AlibabaProvider } from './alibaba'
-import { OpenAICompatibleProvider } from './openai-compatible'
+import { OpenAICompatibleProvider, createZaiwenProvider, createDashScopeProvider } from './openai-compatible'
 import { VolcengineProvider } from './volcengine'
 import { GoogleGeminiProvider } from './google-gemini'
-import { ZaiwenProvider } from './zaiwen'
 
 export class ModelRouter {
     private providers: Map<string, any> = new Map()
@@ -37,19 +36,16 @@ export class ModelRouter {
             }))
         }
 
-        this.providers.set('dashscope', new OpenAICompatibleProvider({
-            baseUrl: process.env.DASHSCOPE_API_URL ? `${process.env.DASHSCOPE_API_URL}/compatible-mode` : 'https://dashscope.aliyuncs.com/compatible-mode',
-            apiKey: process.env.DASHSCOPE_API_KEY || '',
-            modelId: process.env.ALIBABA_MODEL_OCR || 'qwen-vl-ocr-latest',
-            providerName: 'Aliyun DashScope (Qwen)'
-        }))
+        // DashScope - 使用工厂函数
+        this.providers.set('dashscope', createDashScopeProvider())
 
         if (process.env.ARK_API_KEY) {
             this.providers.set('volcengine', new VolcengineProvider())
         }
 
+        // Zaiwen - 使用统一的 OpenAI 兼容 Provider
         if (process.env.ZAIWEN_API_KEY) {
-            this.providers.set('zaiwen', new ZaiwenProvider())
+            this.providers.set('zaiwen', createZaiwenProvider())
         }
 
         console.log('[ModelRouter] Initialized providers:', Array.from(this.providers.keys()))

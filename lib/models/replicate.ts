@@ -29,7 +29,7 @@ export class ReplicateProvider implements ModelProvider {
             // - "black-forest-labs/flux-dev" (开发版)
             // - "black-forest-labs/flux-schnell" (快速版)
             const output = await replicate.run(
-                "black-forest-labs/flux-1.1-pro-ultra",
+                (process.env.REPLICATE_IMAGE_MODEL || "black-forest-labs/flux-1.1-pro-ultra") as `${string}/${string}`,
                 {
                     input: {
                         prompt: prompt,
@@ -49,7 +49,7 @@ export class ReplicateProvider implements ModelProvider {
 
             return {
                 imageUrl: imageUrl,
-                model: 'flux-1.1-pro-ultra',
+                model: process.env.REPLICATE_IMAGE_MODEL?.split('/').pop() || 'flux-1.1-pro-ultra',
                 provider: 'Replicate',
                 generationTime: Date.now() - startTime,
                 revisedPrompt: prompt
@@ -77,7 +77,7 @@ export class ReplicateProvider implements ModelProvider {
             // Note: Version is hidden, so we use the model owner/name format directly.
             // Explicitly cast to any because type definition might expect a version hash.
             const output = await replicate.run(
-                "qwen/qwen-image-layered" as any,
+                (process.env.REPLICATE_EXPLODE_MODEL || "qwen/qwen-image-layered") as any,
                 {
                     input: {
                         image: imageUrl

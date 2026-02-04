@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
                 })
             } catch (bingError: any) {
                 console.warn('[Search API] Bing Search failed, falling back to Doubao:', bingError.message)
-                
+
                 try {
                     const doubaoResults = await searchWithDoubao(query, imageUrl, limit)
                     return NextResponse.json({
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     } catch (error: any) {
         console.error('[Search API] Error:', error)
-        
+
         return NextResponse.json(
             {
                 success: false,
@@ -106,7 +106,7 @@ async function searchWithBing(query: string, limit: number = 6): Promise<any[]> 
     }
 
     const data = await response.json()
-    
+
     if (!data.value || data.value.length === 0) {
         throw new Error('No results found from Bing Search')
     }
@@ -137,14 +137,14 @@ async function searchWithDoubao(query: string, imageUrl?: string, limit: number 
 
     // 构建输入内容
     const input: any[] = []
-    
+
     if (query) {
         input.push({
             type: 'text',
             text: query
         })
     }
-    
+
     if (imageUrl) {
         input.push({
             type: 'image_url',
@@ -159,14 +159,14 @@ async function searchWithDoubao(query: string, imageUrl?: string, limit: number 
     }
 
     // 生成查询向量
-    const embeddingResponse = await fetch('https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal', {
+    const embeddingResponse = await fetch(`${process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'}/embeddings/multimodal`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-            model: 'doubao-embedding-vision-251215',
+            model: process.env.VOLCENGINE_EMBEDDING_MODEL || 'doubao-embedding-vision-251215',
             input: input,
             encoding_format: 'float',
             dimensions: 1024
@@ -191,7 +191,7 @@ async function searchWithDoubao(query: string, imageUrl?: string, limit: number 
 
     // 临时方案：使用 Unsplash API 作为图片源
     const unsplashResults = await searchUnsplash(query, limit)
-    
+
     return unsplashResults.map((item: any) => ({
         url: item.urls.regular,
         thumbnailUrl: item.urls.small,
@@ -231,9 +231,9 @@ async function searchUnsplash(query: string, limit: number = 6): Promise<any[]> 
     }
 
     const data = await response.json()
-    
+
     console.log(`[Unsplash] Found ${data.results.length} results`)
-    
+
     return data.results
 }
 

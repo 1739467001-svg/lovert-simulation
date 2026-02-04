@@ -106,7 +106,7 @@ async function callDashScopeNative(apiKey: string, imageUrl: string, prompt: str
                 // Note: NOT using X-DashScope-Async header - sync mode for faster response
             },
             body: JSON.stringify({
-                model: 'qwen-image-edit-max',
+                model: process.env.ALIBABA_MODEL_EDIT_QWEN || 'qwen-image-edit-max',
                 input: {
                     messages: [
                         {

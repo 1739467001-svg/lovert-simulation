@@ -5,7 +5,7 @@
 
 import * as crypto from 'crypto'
 
-const KLING_API_BASE = 'https://api-beijing.klingai.com'
+const KLING_API_BASE = process.env.KLING_API_URL || 'https://api-beijing.klingai.com'
 
 /**
  * 生成 JWT Token

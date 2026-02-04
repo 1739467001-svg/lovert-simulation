@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
 
         const accessKey = process.env.KLING_ACCESS_KEY
         const secretKey = process.env.KLING_SECRET_KEY
-        
+
         if (!accessKey || !secretKey) {
             return NextResponse.json({ error: 'Kling API keys not configured' }, { status: 500 })
         }
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
             // 实际使用中可以让用户指定哪些是主体图、哪个是场景图、哪个是风格图
 
             const params: any = {
-                model_name: 'kling-v2-1', // Multi-Image2Image 支持 v2 和 v2-1
+                model_name: process.env.KLING_MODEL_IMAGE?.replace('kling-', '') || 'kling-v2-1', // Multi-Image2Image 支持 v2 和 v2-1
                 prompt: prompt || undefined,
                 subject_image_list: subjectImageList,
                 aspect_ratio: aspectRatio || '16:9',
@@ -88,19 +88,19 @@ export async function POST(request: NextRequest) {
 
             if (referenceImages && referenceImages.length > 0) {
                 imageList = []
-                
+
                 for (let i = 0; i < Math.min(referenceImages.length, 10); i++) {
                     const img = referenceImages[i]
                     const cleanedImage = img.startsWith('data:') ? cleanBase64(img) : img
                     imageList.push({ image: cleanedImage })
-                    
+
                     // 在提示词中引用图片
                     enhancedPrompt = enhancedPrompt.replace(
                         new RegExp(`\\[image${i + 1}\\]`, 'g'),
                         `<<<image_${i + 1}>>>`
                     )
                 }
-                
+
                 // 如果提示词中没有引用图片，自动添加
                 if (!enhancedPrompt.includes('<<<image_')) {
                     enhancedPrompt = `参考图片: <<<image_1>>>. ${enhancedPrompt}`
@@ -143,9 +143,9 @@ export async function POST(request: NextRequest) {
 
         } else {
             // 使用标准模型
-            const modelName = model?.startsWith('kling-') 
+            const modelName = model?.startsWith('kling-')
                 ? model.replace('kling-', '') as any
-                : 'v2-1'
+                : (process.env.KLING_MODEL_IMAGE?.replace('kling-', '') || 'v2-1')
 
             // 处理参考图片
             let imageBase64: string | undefined

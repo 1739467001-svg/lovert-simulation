@@ -3,7 +3,7 @@
 import React from 'react'
 import { AgentType } from '@/lib/agent/personas-v3'
 import { AgentAvatar } from './agent-avatar'
-import { Lightbulb, Loader2, Download } from 'lucide-react'
+import { Lightbulb, Loader2, Download, RotateCcw, Copy, Check } from 'lucide-react'
 import { CollapsibleStep, ImageGallery, FeatureList, ModelTag } from './collapsible-step'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -37,6 +37,9 @@ interface MessageBubbleProps {
     isThinking?: boolean
     // For streaming messages
     streamSteps?: StreamStep[]
+    // User message actions
+    onRetry?: (content: string, images?: string[]) => void
+    onCopy?: (content: string) => void
 }
 
 export function MessageBubble({
@@ -47,14 +50,32 @@ export function MessageBubble({
     images,
     timestamp,
     isThinking,
-    streamSteps
+    streamSteps,
+    onRetry,
+    onCopy
 }: MessageBubbleProps) {
+    const [copied, setCopied] = React.useState(false)
+
+    const handleCopy = () => {
+        if (content) {
+            navigator.clipboard.writeText(content)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+            onCopy?.(content)
+        }
+    }
+
+    const handleRetry = () => {
+        if (content || (images && images.length > 0)) {
+            onRetry?.(content || '', images)
+        }
+    }
 
     if (role === 'user') {
         return (
-            <div className="flex flex-row-reverse mb-4">
+            <div className="flex flex-row-reverse mb-4 group">
                 <div className="max-w-[90%]">
-                    <div className="p-4 rounded-[20px] bg-[#F7F7F7] text-[#333333] text-sm leading-relaxed shadow-sm">
+                    <div className="p-4 rounded-[20px] bg-[#F7F7F7] text-[#333333] text-sm leading-relaxed shadow-sm relative">
                         {/* User uploaded images as "Pills" - 显示在前面，与文本在同一行 */}
                         {images && images.length > 0 && (
                             <>
@@ -78,10 +99,39 @@ export function MessageBubble({
                         {/* 文本内容 - 紧跟在图片后面 */}
                         {content && <span>{content}</span>}
                     </div>
+                    {/* Action buttons - 悬停时显示 */}
+                    <div className="flex justify-end gap-1 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                            onClick={handleRetry}
+                            className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                            title="重新发送"
+                        >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>重试</span>
+                        </button>
+                        <button
+                            onClick={handleCopy}
+                            className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
+                            title="复制内容"
+                        >
+                            {copied ? (
+                                <>
+                                    <Check className="w-3 h-3" />
+                                    <span>已复制</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>复制</span>
+                                </>
+                            )}
+                        </button>
+                    </div>
                 </div>
             </div>
         )
     }
+
 
     // Stream message type - renders multiple steps progressively
     if (type === 'stream' && streamSteps) {
@@ -395,74 +445,74 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
 // 生成中占位符组件 - 支持动态时间
 function GeneratingPlaceholder({ step }: { step: StreamStep }) {
     const [elapsedTime, setElapsedTime] = React.useState(0)
-    
+
     React.useEffect(() => {
         const timer = setInterval(() => {
             setElapsedTime(prev => prev + 1)
         }, 1000)
-        
+
         return () => clearInterval(timer)
     }, [])
-    
+
     const formatTime = (seconds: number) => {
         const mins = Math.floor(seconds / 60)
         const secs = seconds % 60
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
     }
-    
+
     const estimatedTime = step.estimatedTime || 120 // 默认 2 分钟
     const estimatedMins = Math.ceil(estimatedTime / 60)
-    
+
     // 判断是否是视频生成
     const isVideo = step.content?.includes('视频') || step.modelName?.toLowerCase().includes('video') || step.modelName?.toLowerCase().includes('seedance')
     const is3D = step.content?.includes('3D') || step.content?.includes('3d') || step.modelName?.toLowerCase().includes('3d')
-    
+
     // 根据类型选择图标和文案
     const icon = isVideo ? (
         <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polygon points="23 7 16 12 23 17 23 7"/>
-            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+            <polygon points="23 7 16 12 23 17 23 7" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
         </svg>
     ) : is3D ? (
         <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+            <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
         </svg>
     ) : (
         <svg className="w-8 h-8 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-            <circle cx="8.5" cy="8.5" r="1.5"/>
-            <polyline points="21 15 16 10 5 21"/>
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
         </svg>
     )
-    
+
     const title = isVideo ? '视频生成中' : is3D ? '3D模型生成中' : '设计图生成中'
-    const subtitle = isVideo ? `使用 ${step.modelName || '视频模型'} 生成视频...` : 
-                     is3D ? `使用 ${step.modelName || '3D模型'} 生成3D模型...` :
-                     `使用 ${step.modelName || '图片模型'} 生成图片...`
-    
+    const subtitle = isVideo ? `使用 ${step.modelName || '视频模型'} 生成视频...` :
+        is3D ? `使用 ${step.modelName || '3D模型'} 生成3D模型...` :
+            `使用 ${step.modelName || '图片模型'} 生成图片...`
+
     return (
         <div className="space-y-3">
             <p className="text-sm text-gray-700">{step.content}</p>
             {step.modelName && <ModelTag modelName={step.modelName} />}
-            
+
             {/* 生成中占位符 - 参考设计图效果 */}
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="aspect-square bg-gradient-to-br from-gray-50 via-gray-100 to-gray-50 relative flex items-center justify-center">
                     {/* 闪烁动画背景 */}
-                    <div className="absolute inset-0 animate-shimmer" 
-                         style={{
-                             background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent)',
-                             backgroundSize: '200% 100%'
-                         }}
+                    <div className="absolute inset-0 animate-shimmer"
+                        style={{
+                            background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent)',
+                            backgroundSize: '200% 100%'
+                        }}
                     />
-                    
+
                     {/* 中心内容 */}
                     <div className="relative z-10 text-center px-6">
                         {/* 图标 */}
                         <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-lg">
                             {icon}
                         </div>
-                        
+
                         {/* 文字信息 */}
                         <div className="space-y-2">
                             <p className="text-base font-semibold text-gray-900">{title}</p>
@@ -470,14 +520,14 @@ function GeneratingPlaceholder({ step }: { step: StreamStep }) {
                         </div>
                     </div>
                 </div>
-                
+
                 {/* 底部进度条和时间 */}
                 <div className="px-4 py-3 bg-gray-50/80 backdrop-blur-sm border-t border-gray-100">
                     <div className="flex items-center justify-between text-xs mb-2">
                         <span className="text-gray-600 flex items-center gap-1">
                             <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                             </svg>
                             {subtitle}
                         </span>
@@ -485,13 +535,13 @@ function GeneratingPlaceholder({ step }: { step: StreamStep }) {
                             {formatTime(elapsedTime)} / {estimatedMins}分钟
                         </span>
                     </div>
-                    
+
                     {/* 进度条 */}
                     <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
-                        <div className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-blue-500 rounded-full animate-progress" 
-                             style={{
-                                 backgroundSize: '200% 100%'
-                             }}
+                        <div className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-blue-500 rounded-full animate-progress"
+                            style={{
+                                backgroundSize: '200% 100%'
+                            }}
                         />
                     </div>
                 </div>

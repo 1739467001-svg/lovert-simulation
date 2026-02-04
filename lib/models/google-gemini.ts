@@ -54,14 +54,14 @@ export class GoogleGeminiProvider {
         try {
             console.log(`[Google Gemini 3] Generating image with Nano Banana Pro`)
             console.log(`[Google Gemini 3] Prompt: ${prompt}`)
-            const model = this.genAI.getGenerativeModel({ 
-                model: 'gemini-3-pro-image-preview'
+            const model = this.genAI.getGenerativeModel({
+                model: process.env.GOOGLE_GEMINI_IMAGE_MODEL || 'gemini-3-pro-image-preview'
             })
 
             // 构建生成配置（按照 Gemini 3 官方文档规范）
             const aspectRatio = options.aspectRatio || '1:1'
-            const imageSize = options.quality === 'ultra' ? '4K' : 
-                            options.quality === 'hd' ? '2K' : '1K'
+            const imageSize = options.quality === 'ultra' ? '4K' :
+                options.quality === 'hd' ? '2K' : '1K'
 
             console.log(`[Google Gemini 3] Config: aspectRatio=${aspectRatio}, imageSize=${imageSize}`)
 
@@ -92,7 +92,7 @@ export class GoogleGeminiProvider {
             const result = await model.generateContent(requestConfig)
 
             const response = result.response
-            
+
             // 提取图像数据和 Thought Signature（用于对话式编辑）
             let imageBase64: string | undefined
             let revisedPrompt: string | undefined
@@ -133,7 +133,7 @@ export class GoogleGeminiProvider {
             return {
                 imageBase64: `data:image/png;base64,${imageBase64}`,
                 revisedPrompt: revisedPrompt || prompt,
-                model: 'gemini-3-pro-image-preview',
+                model: process.env.GOOGLE_GEMINI_IMAGE_MODEL || 'gemini-3-pro-image-preview',
                 provider: this.providerName,
                 generationTime,
                 // 保存 thoughtSignature 以便后续对话式编辑使用
@@ -142,7 +142,7 @@ export class GoogleGeminiProvider {
 
         } catch (error) {
             console.error('[Google Gemini 3] Error:', error)
-            
+
             // 提供更详细的错误信息
             if (error instanceof Error) {
                 if (error.message.includes('404')) {
@@ -153,7 +153,7 @@ export class GoogleGeminiProvider {
                     throw new Error('Gemini 3 API quota exceeded. Please check your usage limits.')
                 }
             }
-            
+
             throw new Error(`Gemini 3 generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
         }
     }
@@ -171,8 +171,8 @@ export class GoogleGeminiProvider {
             }
 
             // 简单的 API 测试
-            const model = this.genAI.getGenerativeModel({ 
-                model: 'gemini-3-pro-image-preview'
+            const model = this.genAI.getGenerativeModel({
+                model: process.env.GOOGLE_GEMINI_IMAGE_MODEL || 'gemini-3-pro-image-preview'
             })
 
             return {

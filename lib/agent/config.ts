@@ -12,16 +12,16 @@ export interface AgentModelConfig {
     // 分析阶段使用的模型（理解用户需求和图片）
     analysisModel: string
     analysisProvider: 'gemini' | 'volcengine' | 'alibaba'
-    
+
     // 生成阶段使用的默认模型（用户可以在前端覆盖）
     generationModel: ModelType
-    
+
     // 是否需要图片理解能力
     requiresVision: boolean
-    
+
     // 温度参数（创意度）
     temperature: number
-    
+
     // 最大token数
     maxTokens: number
 }
@@ -34,70 +34,70 @@ export interface AgentModelConfig {
  */
 export const AGENT_MODEL_CONFIG: Record<AgentType, AgentModelConfig> = {
     [AgentType.COCO]: {
-        analysisModel: 'gemini-2.0-flash-exp',  // 用于文本和视觉分析
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',  // 用于文本和视觉分析
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认模型（用户可覆盖）
         requiresVision: true,
         temperature: 0.7,
         maxTokens: 2000
     },
-    
+
     [AgentType.INTENT]: {
-        analysisModel: 'gemini-2.0-flash-exp',  // 用于需求分析
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',  // 用于需求分析
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,
         requiresVision: false,
         temperature: 0.3,  // 低温度，确保准确理解
         maxTokens: 1000
     },
-    
+
     [AgentType.VISION]: {
-        analysisModel: 'gemini-2.0-flash-exp',  // 用于图片分析
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',  // 用于图片分析
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,
         requiresVision: true,
         temperature: 0.3,  // 低温度，确保准确分析
         maxTokens: 2000
     },
-    
+
     [AgentType.LUMEN]: {
-        analysisModel: 'gemini-2.0-flash-exp',
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认模型（用户可覆盖）
         requiresVision: true,
         temperature: 0.8,
         maxTokens: 2000
     },
-    
+
     [AgentType.CAMERON]: {
-        analysisModel: 'gemini-2.0-flash-exp',
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认模型（用户可覆盖）
         requiresVision: true,
         temperature: 0.9,
         maxTokens: 2500
     },
-    
+
     [AgentType.VIREO]: {
-        analysisModel: 'gemini-2.0-flash-exp',
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认模型（用户可覆盖）
         requiresVision: true,
         temperature: 0.7,
         maxTokens: 2000
     },
-    
+
     [AgentType.POSTER]: {
-        analysisModel: 'gemini-2.0-flash-exp',
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认：Qwen 对海报设计最好
         requiresVision: true,
         temperature: 0.6, // 降低温度以提高一致性
         maxTokens: 3000 // 增加 token 以支持详细描述
     },
-    
+
     [AgentType.IPMAN]: {
-        analysisModel: 'gemini-2.0-flash-exp',
+        analysisModel: process.env.AGENT_ANALYSIS_MODEL || 'gemini-2.0-flash-exp',
         analysisProvider: 'gemini',
         generationModel: ModelType.ALIBABA_QWEN_MAX,  // 默认模型（用户可覆盖）
         requiresVision: true,

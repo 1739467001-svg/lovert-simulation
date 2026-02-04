@@ -249,7 +249,7 @@ export class AlibabaProvider implements ModelProvider {
                         'X-DashScope-Async': 'enable'
                     },
                     body: JSON.stringify({
-                        model: 'image-instance-segmentation',
+                        model: process.env.ALIBABA_MODEL_SEGMENTATION || 'image-instance-segmentation',
                         input: {
                             image_url: finalImageUrl
                         }
@@ -364,7 +364,7 @@ export class AlibabaProvider implements ModelProvider {
                 'X-DashScope-Async': 'enable'
             },
             body: JSON.stringify({
-                model: 'image-instance-segmentation',
+                model: process.env.ALIBABA_MODEL_SEGMENTATION || 'image-instance-segmentation',
                 input: {
                     image_url: imageUrl
                 }
@@ -543,7 +543,7 @@ export class AlibabaProvider implements ModelProvider {
                 'X-DashScope-Async': 'enable'
             },
             body: JSON.stringify({
-                model: 'image-erase-completion',
+                model: process.env.ALIBABA_MODEL_ERASE || 'image-erase-completion',
                 input: input,
                 parameters: {
                     dilate_flag: true  // Expand mask edges for cleaner erasure

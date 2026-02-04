@@ -31,7 +31,7 @@ export class OpenAIProvider implements ModelProvider {
 
             // 使用最新的 GPT Image 1.5 模型
             const response = await openai.images.generate({
-                model: "gpt-image-1.5",  // 最新模型
+                model: process.env.OPENAI_IMAGE_MODEL || "gpt-image-1.5",  // 最新模型
                 prompt: prompt,
                 n: 1,
                 size: size,
@@ -46,7 +46,7 @@ export class OpenAIProvider implements ModelProvider {
             return {
                 imageUrl: response.data[0].url,
                 revisedPrompt: response.data[0].revised_prompt,
-                model: 'gpt-image-1.5',
+                model: process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1.5',
                 provider: 'OpenAI',
                 generationTime: Date.now() - startTime
             }

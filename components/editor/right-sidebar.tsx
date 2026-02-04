@@ -435,9 +435,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                             isLoading: false
                                         }))
 
-                                        // 🔥 When 'complete' step is received, remove all 'generating' steps
-                                        // This ensures the loading placeholder is replaced by the actual result
-                                        if (data.step === 'complete') {
+                                        // 🔥 When 'complete' or 'error' step is received, remove all 'generating' steps
+                                        // This ensures the loading placeholder is replaced by the actual result or error
+                                        if (data.step === 'complete' || data.step === 'error') {
                                             updatedSteps = updatedSteps.filter(step => step.step !== 'generating')
                                         }
 
@@ -778,6 +778,25 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     timestamp={msg.timestamp}
                                     isThinking={msg.isThinking}
                                     streamSteps={msg.streamSteps}
+                                    onRetry={(content, images) => {
+                                        // 如果正在处理中，不允许重试
+                                        if (isProcessing) return
+                                        // 将文本填入输入框
+                                        setPrompt(content)
+                                        // 如果有图片，需要重新处理
+                                        if (images && images.length > 0) {
+                                            // 直接发送
+                                            handleSend(content, images.map((url, idx) => ({
+                                                id: `retry_${idx}_${Date.now()}`,
+                                                file: new File([], 'retry.png'),
+                                                preview: url,
+                                                base64: url  // URL 保持原样
+                                            })))
+                                        } else {
+                                            // 直接发送文本
+                                            handleSend(content, [])
+                                        }
+                                    }}
                                 />
                             ))}
 

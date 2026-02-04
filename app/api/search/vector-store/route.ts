@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
 
     } catch (error: any) {
         console.error('[Vector Store] Error:', error)
-        
+
         return NextResponse.json(
             {
                 success: false,
@@ -120,8 +120,8 @@ export async function GET(request: NextRequest) {
             ...item,
             similarity: cosineSimilarity(queryEmbedding, item.embedding)
         }))
-        .sort((a, b) => b.similarity - a.similarity)
-        .slice(0, limit)
+            .sort((a, b) => b.similarity - a.similarity)
+            .slice(0, limit)
 
         console.log(`[Vector Store] Found ${results.length} similar images`)
 
@@ -141,7 +141,7 @@ export async function GET(request: NextRequest) {
 
     } catch (error: any) {
         console.error('[Vector Store] Search error:', error)
-        
+
         return NextResponse.json(
             {
                 success: false,
@@ -189,7 +189,7 @@ export async function DELETE(request: NextRequest) {
 
     } catch (error: any) {
         console.error('[Vector Store] Delete error:', error)
-        
+
         return NextResponse.json(
             {
                 success: false,
@@ -211,14 +211,14 @@ async function generateImageEmbedding(imageUrl: string): Promise<number[]> {
         throw new Error('ARK_API_KEY not configured')
     }
 
-    const response = await fetch('https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal', {
+    const response = await fetch(`${process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'}/embeddings/multimodal`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-            model: 'doubao-embedding-vision-251215',
+            model: process.env.VOLCENGINE_EMBEDDING_MODEL || 'doubao-embedding-vision-251215',
             input: [
                 {
                     type: 'image_url',
@@ -269,14 +269,14 @@ async function generateQueryEmbedding(query?: string | null, imageUrl?: string |
         })
     }
 
-    const response = await fetch('https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal', {
+    const response = await fetch(`${process.env.VOLCENGINE_API_URL || 'https://ark.cn-beijing.volces.com/api/v3'}/embeddings/multimodal`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify({
-            model: 'doubao-embedding-vision-251215',
+            model: process.env.VOLCENGINE_EMBEDDING_MODEL || 'doubao-embedding-vision-251215',
             input: input,
             encoding_format: 'float',
             dimensions: 1024

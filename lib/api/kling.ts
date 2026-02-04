@@ -374,7 +374,7 @@ export class KlingImageAPI {
     private secretKey: string
     private baseUrl: string
 
-    constructor(accessKey: string, secretKey: string, baseUrl: string = 'https://api-beijing.klingai.com') {
+    constructor(accessKey: string, secretKey: string, baseUrl: string = process.env.KLING_API_URL || 'https://api-beijing.klingai.com') {
         this.accessKey = accessKey
         this.secretKey = secretKey
         this.baseUrl = baseUrl
@@ -446,7 +446,7 @@ export class KlingImageAPI {
     async createImageGeneration(params: KlingImageGenerationRequest): Promise<KlingImageGenerationResponse> {
         console.log('[Kling API] Creating image generation task...')
         console.log('[Kling API] Access Key:', this.accessKey.substring(0, 8) + '...')
-        
+
         const response = await fetch(`${this.baseUrl}/v1/images/generations`, {
             method: 'POST',
             headers: this.getHeaders(),
@@ -649,51 +649,51 @@ export class KlingImageAPI {
     async generateAIMultiShot(params: KlingAIMultiShotRequest): Promise<Array<{ index: number; url: string }>> {
         // 1. 创建任务
         const createResult = await this.createAIMultiShot(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create AI Multi-Shot task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling AI Multi-Shot] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成
         let attempts = 0
         const maxAttempts = 60 // 最多等待5分钟
         const pollInterval = 5000 // 每5秒查询一次
-        
+
         while (attempts < maxAttempts) {
             await new Promise(resolve => setTimeout(resolve, pollInterval))
             attempts++
-            
+
             const queryResult = await this.getAIMultiShotStatus(taskId)
-            
+
             if (queryResult.code !== 0) {
                 throw new Error(`Failed to query AI Multi-Shot task: ${queryResult.message}`)
             }
-            
+
             const status = queryResult.data.task_status
-            
+
             if (status === 'succeed') {
                 console.log(`[Kling AI Multi-Shot] Task completed after ${attempts} attempts`)
-                
+
                 if (queryResult.data.task_result?.images) {
                     return queryResult.data.task_result.images.map(img => ({
                         index: img.index,
                         url: img.url
                     }))
                 }
-                
+
                 throw new Error('No images in task result')
             } else if (status === 'failed') {
                 const errorMsg = queryResult.data.task_status_msg || 'Unknown error'
                 throw new Error(`AI Multi-Shot task failed: ${errorMsg}`)
             }
-            
+
             // 继续等待（submitted 或 processing 状态）
             console.log(`[Kling AI Multi-Shot] Attempt ${attempts}/${maxAttempts}, status: ${status}`)
         }
-        
+
         throw new Error(`AI Multi-Shot task timeout after ${maxAttempts * pollInterval / 1000} seconds`)
     }
 
@@ -942,14 +942,14 @@ export class KlingImageAPI {
      * 轮询等待任务完成
      */
     async waitForCompletion(
-        taskId: string, 
-        maxAttempts: number = 60, 
+        taskId: string,
+        maxAttempts: number = 60,
         interval: number = 2000,
         taskType: 'standard' | 'omni' | 'multi-image2image' | 'omni-video' | 'text2video' | 'image2video' | 'multi-image2video' | 'video-extend' | 'video-effects' = 'standard'
     ): Promise<KlingTaskQueryResponse | KlingVideoTaskQueryResponse> {
         for (let i = 0; i < maxAttempts; i++) {
             let result: KlingTaskQueryResponse | KlingVideoTaskQueryResponse
-            
+
             if (taskType === 'omni') {
                 result = await this.queryOmniTask(taskId)
             } else if (taskType === 'multi-image2image') {
@@ -969,19 +969,19 @@ export class KlingImageAPI {
             } else {
                 result = await this.queryTask(taskId)
             }
-            
+
             if (result.data.task_status === 'succeed') {
                 return result
             }
-            
+
             if (result.data.task_status === 'failed') {
                 throw new Error(`Task failed: ${result.data.task_status_msg || 'Unknown error'}`)
             }
-            
+
             // 等待后继续轮询
             await new Promise(resolve => setTimeout(resolve, interval))
         }
-        
+
         throw new Error('Task timeout: exceeded maximum polling attempts')
     }
 
@@ -991,22 +991,22 @@ export class KlingImageAPI {
     async generateImage(params: KlingImageGenerationRequest): Promise<string[]> {
         // 1. 创建任务
         const createResult = await this.createImageGeneration(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成
         const queryResult = await this.waitForCompletion(taskId, 60, 2000, 'standard')
-        
+
         // 3. 返回图片 URLs
         if (queryResult.data.task_result?.images) {
             return queryResult.data.task_result.images.map(img => img.url)
         }
-        
+
         throw new Error('No images in task result')
     }
 
@@ -1016,22 +1016,22 @@ export class KlingImageAPI {
     async generateOmniImage(params: KlingOmniImageRequest): Promise<string[]> {
         // 1. 创建任务
         const createResult = await this.createOmniImageGeneration(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Omni task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Omni] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成
         const queryResult = await this.waitForCompletion(taskId, 60, 2000, 'omni')
-        
+
         // 3. 返回图片 URLs
         if (queryResult.data.task_result?.images) {
             return queryResult.data.task_result.images.map(img => img.url)
         }
-        
+
         throw new Error('No images in task result')
     }
 
@@ -1041,22 +1041,22 @@ export class KlingImageAPI {
     async generateMultiImage2Image(params: KlingMultiImage2ImageRequest): Promise<string[]> {
         // 1. 创建任务
         const createResult = await this.createMultiImage2Image(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Multi-Image2Image task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Multi-Image2Image] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成
         const queryResult = await this.waitForCompletion(taskId, 60, 2000, 'multi-image2image') as KlingTaskQueryResponse
-        
+
         // 3. 返回图片 URLs
         if (queryResult.data.task_result?.images) {
             return queryResult.data.task_result.images.map(img => img.url)
         }
-        
+
         throw new Error('No images in task result')
     }
 
@@ -1066,17 +1066,17 @@ export class KlingImageAPI {
     async generateOmniVideo(params: KlingOmniVideoRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createOmniVideo(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Omni-Video task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Omni-Video] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频生成时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'omni-video') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1084,7 +1084,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 
@@ -1094,17 +1094,17 @@ export class KlingImageAPI {
     async generateText2Video(params: KlingText2VideoRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createText2Video(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Text2Video task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Text2Video] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频生成时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'text2video') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1112,7 +1112,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 
@@ -1122,17 +1122,17 @@ export class KlingImageAPI {
     async generateImage2Video(params: KlingImage2VideoRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createImage2Video(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Image2Video task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Image2Video] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频生成时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'image2video') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1140,7 +1140,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 
@@ -1150,17 +1150,17 @@ export class KlingImageAPI {
     async generateMultiImage2Video(params: KlingMultiImage2VideoRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createMultiImage2Video(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Multi-Image2Video task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Multi-Image2Video] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频生成时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'multi-image2video') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1168,7 +1168,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 
@@ -1178,17 +1178,17 @@ export class KlingImageAPI {
     async extendVideo(params: KlingVideoExtendRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createVideoExtend(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Video Extend task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Video Extend] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频延长时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'video-extend') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1196,7 +1196,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 
@@ -1206,17 +1206,17 @@ export class KlingImageAPI {
     async applyVideoEffects(params: KlingVideoEffectsRequest): Promise<{ url: string; duration: string }[]> {
         // 1. 创建任务
         const createResult = await this.createVideoEffects(params)
-        
+
         if (createResult.code !== 0) {
             throw new Error(`Failed to create Video Effects task: ${createResult.message}`)
         }
-        
+
         const taskId = createResult.data.task_id
         console.log(`[Kling Video Effects] Task created: ${taskId}`)
-        
+
         // 2. 等待任务完成（视频特效时间较长，增加轮询次数和间隔）
         const queryResult = await this.waitForCompletion(taskId, 120, 3000, 'video-effects') as KlingVideoTaskQueryResponse
-        
+
         // 3. 返回视频 URLs 和时长
         if (queryResult.data.task_result?.videos) {
             return queryResult.data.task_result.videos.map(video => ({
@@ -1224,7 +1224,7 @@ export class KlingImageAPI {
                 duration: video.duration
             }))
         }
-        
+
         throw new Error('No videos in task result')
     }
 }

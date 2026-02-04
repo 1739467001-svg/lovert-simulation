@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
 
             // Multi-Image2Video API 只支持 kling-v1-6 模型
             const params: any = {
-                model_name: 'kling-v1-6',
+                model_name: process.env.KLING_MODEL_MULTI_IMAGE2VIDEO || 'kling-v1-6',
                 image_list: imageList,
                 prompt: finalPrompt,
                 negative_prompt: negativePrompt || undefined,
@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
                 audioUrlMp3,
                 audioUrlWav,
                 duration: videos[0].duration,
-                model: 'kling-v1-6',
+                model: process.env.KLING_MODEL_MULTI_IMAGE2VIDEO || 'kling-v1-6',
                 success: true
             })
 
@@ -185,7 +185,7 @@ export async function POST(request: NextRequest) {
             }
 
             const params: any = {
-                model_name: model || 'kling-v2-6',
+                model_name: model || process.env.KLING_MODEL_VIDEO || 'kling-v2-6',
                 image: cleanedImage,
                 image_tail: imageTail,
                 prompt: finalPrompt || undefined,
@@ -411,7 +411,7 @@ export async function POST(request: NextRequest) {
             }
 
             const params: any = {
-                model_name: model || 'kling-v2-6', // 默认使用最新版本
+                model_name: model || process.env.KLING_MODEL_VIDEO || 'kling-v2-6', // 默认使用最新版本
                 prompt: finalPrompt,
                 negative_prompt: negativePrompt || undefined,
                 sound: sound !== undefined ? sound : 'on', // 默认开启声音（仅V2.6+支持）

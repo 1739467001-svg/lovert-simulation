@@ -5,6 +5,15 @@ export interface OpenAICompatibleConfig {
     apiKey: string
     modelId: string
     providerName?: string
+    // 端点配置
+    generateEndpoint?: string  // 默认: /v1/images/generations (标准OpenAI), Zaiwen用 /images/generations
+    // 异步轮询支持
+    async?: boolean
+    pollEndpoint?: string  // 默认: /images/fetch
+    pollInterval?: number  // 默认: 3000ms
+    maxPollAttempts?: number  // 默认: 60
+    // 模型映射 (用户友好名 -> API名)
+    modelMapping?: Record<string, string>
 }
 
 export class OpenAICompatibleProvider implements ModelProvider {
@@ -12,42 +21,79 @@ export class OpenAICompatibleProvider implements ModelProvider {
     private baseUrl: string
     private apiKey: string
     private modelId: string
+    private generateEndpoint: string
+    private async: boolean
+    private pollEndpoint: string
+    private pollInterval: number
+    private maxPollAttempts: number
+    private modelMapping: Record<string, string>
 
     constructor(config: OpenAICompatibleConfig) {
         this.baseUrl = config.baseUrl.replace(/\/$/, '')
         this.apiKey = config.apiKey
         this.modelId = config.modelId
         this.name = config.providerName || 'OpenAI Compatible'
+        this.generateEndpoint = config.generateEndpoint || '/v1/images/generations'
+        this.async = config.async || false
+        this.pollEndpoint = config.pollEndpoint || '/images/fetch'
+        this.pollInterval = config.pollInterval || 3000
+        this.maxPollAttempts = config.maxPollAttempts || 60
+        this.modelMapping = config.modelMapping || {}
+    }
+
+    /**
+     * 解析模型名称 (应用映射)
+     */
+    private resolveModel(style?: string): string {
+        if (style && this.modelMapping[style]) {
+            return this.modelMapping[style]
+        }
+        return style || this.modelId
     }
 
     async generate(prompt: string, options: GenerationOptions = {}): Promise<GenerationResult> {
         const startTime = Date.now()
 
         if (!this.apiKey) {
-            throw new Error('OpenAI Compatible API key not configured')
+            throw new Error(`${this.name} API key not configured`)
         }
+
+        const model = this.resolveModel(options.style)
 
         try {
             const { width = 1024, height = 1024, quality = 'hd' } = options
+            const size = `${width}x${height}`
 
-            // Determine size string
-            let size = `${width}x${height}`
+            const requestBody: any = {
+                model: model,
+                prompt: prompt,
+                n: 1,
+                size: size,
+                quality: quality === 'ultra' ? 'hd' : quality,
+                response_format: 'url'
+            }
 
-            // Make request to OpenAI-compatible endpoint
-            const response = await fetch(`${this.baseUrl}/v1/images/generations`, {
+            // 支持 ratio 参数 (Zaiwen 风格)
+            if (options.aspectRatio) {
+                requestBody.ratio = options.aspectRatio
+            }
+
+            // 支持参考图片
+            if (options.referenceImage) {
+                requestBody.image_url = [options.referenceImage]
+            } else if (options.referenceImages && options.referenceImages.length > 0) {
+                requestBody.image_url = options.referenceImages
+            }
+
+            console.log(`[${this.name}] Generating image with model: ${model}`)
+
+            const response = await fetch(`${this.baseUrl}${this.generateEndpoint}`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${this.apiKey}`,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({
-                    model: this.modelId,
-                    prompt: prompt,
-                    n: 1,
-                    size: size,
-                    quality: quality === 'ultra' ? 'hd' : quality,
-                    response_format: 'url'
-                })
+                body: JSON.stringify(requestBody)
             })
 
             if (!response.ok) {
@@ -56,16 +102,33 @@ export class OpenAICompatibleProvider implements ModelProvider {
             }
 
             const result = await response.json()
+            console.log(`[${this.name}] API response:`, JSON.stringify(result).substring(0, 300))
 
-            if (!result.data || !result.data[0]) {
-                throw new Error('No image generated')
+            // 异步模式: 需要轮询 (Zaiwen 返回 {info: {task_id: ...}})
+            const taskId = result.info?.task_id || result.task_id
+            if (this.async && taskId) {
+                console.log(`[${this.name}] Task created: ${taskId}, polling...`)
+                const imageUrl = await this.pollTaskResult(taskId)
+                return {
+                    imageUrl,
+                    model: model,
+                    provider: this.name,
+                    generationTime: Date.now() - startTime,
+                    revisedPrompt: prompt
+                }
+            }
+
+            // 同步模式: 直接返回
+            const imageUrl = result.data?.[0]?.url || result.info?.imageUrl?.[0]
+            if (!imageUrl) {
+                throw new Error(`No image generated. Response: ${JSON.stringify(result).substring(0, 200)}`)
             }
 
             return {
-                imageUrl: result.data[0].url,
-                imageBase64: result.data[0].b64_json,
-                revisedPrompt: result.data[0].revised_prompt,
-                model: this.modelId,
+                imageUrl: imageUrl,
+                imageBase64: result.data?.[0]?.b64_json,
+                revisedPrompt: result.data?.[0]?.revised_prompt || prompt,
+                model: model,
                 provider: this.name,
                 generationTime: Date.now() - startTime
             }
@@ -73,6 +136,142 @@ export class OpenAICompatibleProvider implements ModelProvider {
             console.error(`[${this.name}] Error:`, error)
             throw new Error(`${this.name} generation failed: ${error.message}`)
         }
+    }
+
+    /**
+     * 视频生成 (异步模式)
+     */
+    async generateVideo(prompt: string, options: GenerationOptions = {}): Promise<GenerationResult> {
+        const startTime = Date.now()
+
+        if (!this.apiKey) {
+            throw new Error(`${this.name} API key not configured`)
+        }
+
+        const model = this.resolveModel(options.style)
+
+        try {
+            console.log(`[${this.name}] Generating video with model: ${model}`)
+
+            const requestBody: any = {
+                model: model,
+                prompt: prompt,
+                ratio: options.aspectRatio || '16:9',
+                translate: false,
+                type: 'video'
+            }
+
+            if (options.referenceImage) {
+                requestBody.image_url = [options.referenceImage]
+            } else if (options.referenceImages && options.referenceImages.length > 0) {
+                requestBody.image_url = options.referenceImages
+            }
+
+            const response = await fetch(`${this.baseUrl}${this.generateEndpoint}`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${this.apiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(requestBody)
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}))
+                throw new Error(`API error: ${response.status} - ${JSON.stringify(errorData)}`)
+            }
+
+            const result = await response.json()
+            console.log(`[${this.name}] Video API response:`, JSON.stringify(result).substring(0, 500))
+
+            // 尝试多种方式提取 task_id (Zaiwen 返回格式: {info: {task_id: ...}})
+            const taskId = result.info?.task_id || result.task_id || result.taskId || result.id || result.data?.task_id
+
+            if (!taskId) {
+                // 如果没有 task_id，可能是同步返回结果
+                const videoUrl = result.data?.[0]?.url || result.url || result.video_url || result.videoUrl
+                if (videoUrl) {
+                    console.log(`[${this.name}] Video generated synchronously: ${videoUrl}`)
+                    return {
+                        videoUrl,
+                        model: model,
+                        provider: this.name,
+                        generationTime: Date.now() - startTime,
+                        revisedPrompt: prompt
+                    }
+                }
+                throw new Error(`No task_id returned. Response: ${JSON.stringify(result).substring(0, 200)}`)
+            }
+
+            console.log(`[${this.name}] Video task created: ${taskId}, polling...`)
+
+            // 视频需要更长时间
+            const videoUrl = await this.pollTaskResult(taskId, this.maxPollAttempts * 2)
+
+            return {
+                videoUrl,
+                model: model,
+                provider: this.name,
+                generationTime: Date.now() - startTime,
+                revisedPrompt: prompt
+            }
+        } catch (error: any) {
+            console.error(`[${this.name}] Video Error:`, error)
+            throw new Error(`${this.name} video generation failed: ${error.message}`)
+        }
+    }
+
+    /**
+     * 异步任务轮询
+     */
+    private async pollTaskResult(taskId: string, maxAttempts?: number): Promise<string> {
+        const attempts = maxAttempts || this.maxPollAttempts
+
+        for (let i = 0; i < attempts; i++) {
+            await new Promise(resolve => setTimeout(resolve, this.pollInterval))
+
+            try {
+                const response = await fetch(`${this.baseUrl}${this.pollEndpoint}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${this.apiKey}`
+                    },
+                    body: JSON.stringify({ task_id: taskId })
+                })
+
+                if (!response.ok) {
+                    console.warn(`[${this.name}] Poll failed: ${response.status}`)
+                    continue
+                }
+
+                const result = await response.json()
+                const status = result.info?.status || result.status
+
+                if (status === 'SUCCESS') {
+                    const url = result.info?.imageUrl?.[0] || result.imageUrl || result.info?.videoUrl?.[0] || result.videoUrl
+                    if (!url) {
+                        throw new Error('No URL in SUCCESS response')
+                    }
+                    console.log(`[${this.name}] Generation succeeded: ${url}`)
+                    return url
+                } else if (status === 'FAILURE') {
+                    console.error(`[${this.name}] Task failed, full response:`, JSON.stringify(result))
+                    const msg = result.info?.msg || result.info?.message || result.msg || result.message || result.error || 'Unknown error'
+                    throw new Error(`Task failed: ${msg}`)
+                }
+
+                console.log(`[${this.name}] Task ${taskId} status: ${status} (${i + 1}/${attempts})`)
+
+            } catch (e: any) {
+                if (e.message.includes('Task failed') || e.message.includes('No URL')) {
+                    throw e
+                }
+                console.error(`[${this.name}] Poll error:`, e)
+            }
+        }
+
+        throw new Error(`Generation timed out after ${attempts * this.pollInterval / 1000} seconds`)
     }
 
     // Chat completion method for models that support it (like Gemini)
@@ -414,12 +613,55 @@ Example output:
     }
 }
 
-// Default Newcoin/Gemini configuration
+// ============================================
+// 预定义 Provider 工厂函数
+// ============================================
+
+/**
+ * 创建 Newcoin Provider (Gemini 代理)
+ */
 export const createNewcoinProvider = () => {
     return new OpenAICompatibleProvider({
         baseUrl: process.env.NEWCOIN_API_URL || 'https://api.newcoin.tech',
         apiKey: process.env.NEWCOIN_API_KEY || '',
         modelId: process.env.NEWCOIN_MODEL_ID || 'gemini-1.5-flash',
         providerName: 'Newcoin (Gemini)'
+    })
+}
+
+/**
+ * 创建 Zaiwen Provider (异步轮询模式)
+ */
+export const createZaiwenProvider = () => {
+    return new OpenAICompatibleProvider({
+        baseUrl: process.env.ZAIWEN_API_URL || 'https://back.zaiwenai.com/api/v1/ai',
+        apiKey: process.env.ZAIWEN_API_KEY || '',
+        modelId: process.env.ZAIWEN_MODEL_ID || 'Seedream-4.0',
+        providerName: 'Zaiwen AI',
+        generateEndpoint: '/images/generations',  // Zaiwen 的 baseUrl 已包含 /api/v1/ai
+        async: true,
+        pollEndpoint: '/images/fetch',
+        modelMapping: {
+            'zaiwen-nano-banana': 'Nano-Banana',
+            'zaiwen-seedream': 'Seedream-4.0',
+            'zaiwen-flux': 'Flux-2-Pro',
+            'veo-3.1': 'veo3.1',
+            'sora-2-pro': 'Sora-2',
+            'veo-3.1-fast': 'Veo3.1-Fast'
+        }
+    })
+}
+
+/**
+ * 创建 DashScope Provider (阿里云)
+ */
+export const createDashScopeProvider = () => {
+    return new OpenAICompatibleProvider({
+        baseUrl: process.env.DASHSCOPE_API_URL
+            ? `${process.env.DASHSCOPE_API_URL}/compatible-mode`
+            : 'https://dashscope.aliyuncs.com/compatible-mode',
+        apiKey: process.env.DASHSCOPE_API_KEY || '',
+        modelId: process.env.ALIBABA_MODEL_OCR || 'qwen-vl-ocr-latest',
+        providerName: 'Aliyun DashScope (Qwen)'
     })
 }

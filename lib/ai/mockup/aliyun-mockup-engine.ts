@@ -59,31 +59,31 @@ export async function generateAliyunMockup(
 ): Promise<AliyunMockupResult> {
     const startTime = Date.now()
     const stages: ProcessingStage[] = []
-    
+
     try {
         console.log('[Aliyun Mockup] Starting mockup generation...')
-        
+
         // 步骤 1: 使用通义千问 VL 分析图片
         onProgress?.('surface_detection', 0.3)
-        const detectionStage = { 
-            name: 'Surface Detection (Qwen VL)', 
-            status: 'processing' as const, 
-            startTime: Date.now() 
+        const detectionStage = {
+            name: 'Surface Detection (Qwen VL)',
+            status: 'processing' as const,
+            startTime: Date.now()
         }
         stages.push(detectionStage)
-        
+
         const detectedSurfaces = await detectSurfacesWithAliyun(request.targetImage)
-        
+
         detectionStage.status = 'completed'
         detectionStage.endTime = Date.now()
         detectionStage.duration = detectionStage.endTime - detectionStage.startTime
-        
+
         console.log(`[Aliyun Mockup] Detected ${detectedSurfaces.length} surfaces`)
-        
+
         // 步骤 2: 选择目标表面
         let targetSurface = request.element
         if (!targetSurface && detectedSurfaces.length > 0) {
-            const bestSurface = detectedSurfaces.reduce((best, current) => 
+            const bestSurface = detectedSurfaces.reduce((best, current) =>
                 current.confidence > best.confidence ? current : best
             )
             targetSurface = {
@@ -93,19 +93,19 @@ export async function generateAliyunMockup(
             }
             console.log(`[Aliyun Mockup] Auto-selected: ${bestSurface.name}`)
         }
-        
+
         // 步骤 3: 图像合成（使用合成引擎）
         onProgress?.('composition', 0.7)
-        const compStage = { 
-            name: 'Image Composition (Canvas 2D)', 
-            status: 'processing' as const, 
-            startTime: Date.now() 
+        const compStage = {
+            name: 'Image Composition (Canvas 2D)',
+            status: 'processing' as const,
+            startTime: Date.now()
         }
         stages.push(compStage)
-        
+
         // 🔥 使用合成引擎真正合成图片
         const { compositeDesignOntoScene } = await import('./composite-engine')
-        
+
         const compositeResult = await compositeDesignOntoScene({
             sceneImage: request.targetImage,
             designImage: request.designImage,
@@ -122,23 +122,23 @@ export async function generateAliyunMockup(
                 opacity: 0.9
             }
         })
-        
+
         const resultImage = compositeResult.resultImage
-        
+
         compStage.status = 'completed'
         compStage.endTime = Date.now()
         compStage.duration = compStage.endTime - compStage.startTime
-        
+
         console.log('[Aliyun Mockup] Composition method:', compositeResult.method)
         console.log('[Aliyun Mockup] Composition time:', compositeResult.processingTime, 'ms')
-        
+
         onProgress?.('completed', 1.0)
-        
+
         const processingTime = Date.now() - startTime
-        
+
         console.log(`[Aliyun Mockup] Completed in ${processingTime}ms`)
         console.log('[Aliyun Mockup] Cost: ¥0.05-0.10')
-        
+
         return {
             success: true,
             resultImage,
@@ -152,10 +152,10 @@ export async function generateAliyunMockup(
                 total: 0.01  // 约 ¥0.05-0.10
             }
         }
-        
+
     } catch (error) {
         console.error('[Aliyun Mockup] Error:', error)
-        
+
         const failedStage = stages.find(s => s.status === 'processing')
         if (failedStage) {
             failedStage.status = 'failed'
@@ -163,13 +163,13 @@ export async function generateAliyunMockup(
             failedStage.endTime = Date.now()
             failedStage.duration = failedStage.endTime - failedStage.startTime
         }
-        
+
         console.warn('[Aliyun Mockup] Falling back to simple composition')
-        
+
         // 降级：使用合成引擎
         try {
             const { compositeDesignOntoScene } = await import('./composite-engine')
-            
+
             const compositeResult = await compositeDesignOntoScene({
                 sceneImage: request.targetImage,
                 designImage: request.designImage,
@@ -186,7 +186,7 @@ export async function generateAliyunMockup(
                     opacity: 0.9
                 }
             })
-            
+
             return {
                 success: true,
                 resultImage: compositeResult.resultImage,
@@ -208,7 +208,7 @@ export async function generateAliyunMockup(
             }
         } catch (compositeError) {
             console.error('[Aliyun Mockup] Composite fallback failed:', compositeError)
-            
+
             // 最终降级：返回设计图
             return {
                 success: true,
@@ -240,14 +240,14 @@ export async function generateAliyunMockup(
 export async function detectSurfacesWithAliyun(imageUrl: string): Promise<DetectedSurface[]> {
     try {
         console.log('[Aliyun Qwen VL] Analyzing image...')
-        
+
         const apiKey = process.env.DASHSCOPE_API_KEY
         const apiUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-        
+
         if (!apiKey) {
             throw new Error('DASHSCOPE_API_KEY not configured')
         }
-        
+
         // 调用通义千问 VL API
         const response = await fetch(`${apiUrl}/api/v1/services/aigc/multimodal-generation/generation`, {
             method: 'POST',
@@ -257,7 +257,7 @@ export async function detectSurfacesWithAliyun(imageUrl: string): Promise<Detect
                 'X-DashScope-Async': 'enable'
             },
             body: JSON.stringify({
-                model: 'qwen-vl-max',
+                model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
                 input: {
                     messages: [
                         {
@@ -303,54 +303,54 @@ export async function detectSurfacesWithAliyun(imageUrl: string): Promise<Detect
                 }
             })
         })
-        
+
         if (!response.ok) {
             throw new Error(`Aliyun API error: ${response.statusText}`)
         }
-        
+
         const data = await response.json()
-        
+
         // 如果是异步任务，需要轮询结果
         if (data.output && data.output.task_id) {
             const taskId = data.output.task_id
             console.log('[Aliyun Qwen VL] Task created:', taskId)
-            
+
             // 轮询任务状态
             let attempts = 0
             const maxAttempts = 30
-            
+
             while (attempts < maxAttempts) {
                 await new Promise(resolve => setTimeout(resolve, 2000)) // 等待 2 秒
-                
+
                 const statusResponse = await fetch(`${apiUrl}/api/v1/tasks/${taskId}`, {
                     headers: {
                         'Authorization': `Bearer ${apiKey}`
                     }
                 })
-                
+
                 const statusData = await statusResponse.json()
-                
+
                 if (statusData.output && statusData.output.task_status === 'SUCCEEDED') {
                     const text = statusData.output.choices[0].message.content[0].text
                     return parseSurfacesFromText(text)
                 } else if (statusData.output && statusData.output.task_status === 'FAILED') {
                     throw new Error('Task failed')
                 }
-                
+
                 attempts++
             }
-            
+
             throw new Error('Task timeout')
         } else {
             // 同步响应
             const text = data.output.choices[0].message.content[0].text
             return parseSurfacesFromText(text)
         }
-        
+
     } catch (error) {
         console.error('[Aliyun Qwen VL] Error:', error)
         console.warn('[Aliyun Qwen VL] Falling back to default surface')
-        
+
         return [{
             id: 'default',
             name: '整个图片',
@@ -368,7 +368,7 @@ export async function detectSurfacesWithAliyun(imageUrl: string): Promise<Detect
 function parseSurfacesFromText(text: string): DetectedSurface[] {
     try {
         console.log('[Aliyun Qwen VL] Raw response:', text.substring(0, 200))
-        
+
         // 解析 JSON
         let jsonText = text.trim()
         if (jsonText.startsWith('```json')) {
@@ -376,14 +376,14 @@ function parseSurfacesFromText(text: string): DetectedSurface[] {
         } else if (jsonText.startsWith('```')) {
             jsonText = jsonText.replace(/```\n?/g, '')
         }
-        
+
         const surfaces = JSON.parse(jsonText) as DetectedSurface[]
-        
+
         console.log(`[Aliyun Qwen VL] Detected ${surfaces.length} surfaces:`)
         surfaces.forEach(s => {
             console.log(`  - ${s.name} (${s.type}, confidence: ${s.confidence})`)
         })
-        
+
         return surfaces
     } catch (error) {
         console.error('[Aliyun Qwen VL] Failed to parse response:', error)
@@ -406,14 +406,14 @@ export async function checkAliyunStatus(): Promise<{
 }> {
     try {
         const apiKey = process.env.DASHSCOPE_API_KEY
-        
+
         if (!apiKey) {
             return {
                 available: false,
                 message: 'DASHSCOPE_API_KEY not configured'
             }
         }
-        
+
         return {
             available: true,
             message: 'Aliyun DashScope API is ready (¥0.05-0.10/request)'
