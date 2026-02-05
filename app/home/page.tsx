@@ -480,6 +480,12 @@ export default function HomePage() {
                 <section className="px-8 pb-8">
                     <div className="flex items-center justify-between mb-4">
                         <h2 className="text-xl font-bold text-gray-900">最近项目</h2>
+                        <button 
+                            onClick={() => router.push('/projects')}
+                            className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 transition-colors"
+                        >
+                            查看全部 <ChevronRight className="w-4 h-4" />
+                        </button>
                     </div>
                     <div className="grid grid-cols-5 gap-4">
                         {/* New Project Card */}
@@ -497,18 +503,35 @@ export default function HomePage() {
                         {recentProjects.slice(0, 4).map((project) => (
                             <Link href={`/canvas/${project.id}`} key={project.id} className="block group">
                                 <div className="aspect-[4/3] bg-white rounded-xl overflow-hidden border border-gray-200 hover:shadow-lg transition-all relative">
-                                    {/* Preview */}
-                                    {project.thumbnail ? (
-                                        <div className="w-full h-full bg-white flex items-center justify-center p-2">
-                                            <img
-                                                src={project.thumbnail}
-                                                alt={project.title}
-                                                className="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform"
-                                            />
+                                    {/* Preview - Show generated images in grid */}
+                                    {project.generatedFiles && project.generatedFiles.length > 0 ? (
+                                        <div className={`w-full h-full bg-white p-1 grid gap-1 ${
+                                            project.generatedFiles.length === 1 ? 'grid-cols-1' :
+                                            project.generatedFiles.length === 2 ? 'grid-cols-2' :
+                                            project.generatedFiles.length === 3 ? 'grid-cols-2 grid-rows-2' :
+                                            'grid-cols-2 grid-rows-2'
+                                        }`}>
+                                            {project.generatedFiles.slice(0, 4).map((file: any, idx: number) => (
+                                                <div 
+                                                    key={file.id} 
+                                                    className={`relative overflow-hidden rounded ${
+                                                        project.generatedFiles.length === 3 && idx === 0 ? 'col-span-2' : ''
+                                                    }`}
+                                                >
+                                                    <img
+                                                        src={file.fileUrl}
+                                                        alt={file.fileName || `Image ${idx + 1}`}
+                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                                    />
+                                                </div>
+                                            ))}
                                         </div>
                                     ) : (
-                                        <div className="w-full h-full flex items-center justify-center bg-gray-50 text-3xl group-hover:scale-105 transition-transform">
-                                            📄
+                                        <div className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-300">
+                                            <div className="text-center">
+                                                <Box className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                                                <p className="text-xs">暂无图片</p>
+                                            </div>
                                         </div>
                                     )}
                                 </div>

@@ -28,7 +28,18 @@ export async function GET(request: Request) {
 
         const projects = await prisma.project.findMany({
             take: limit,
-            orderBy: { updatedAt: 'desc' }
+            orderBy: { updatedAt: 'desc' },
+            include: {
+                generatedFiles: {
+                    where: {
+                        fileType: 'image'
+                    },
+                    orderBy: {
+                        createdAt: 'desc'
+                    },
+                    take: 4 // 最多返回4张图片用于预览
+                }
+            }
         })
         return NextResponse.json(projects)
     } catch (error) {
