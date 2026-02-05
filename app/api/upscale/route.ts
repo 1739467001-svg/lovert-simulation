@@ -21,8 +21,8 @@ export async function POST(request: NextRequest) {
         const volcengineProvider = (router as any).providers.get('volcengine');
         if (volcengineProvider && typeof volcengineProvider.upscaleImage === 'function') {
             try {
-                console.log('[API /upscale] Using Volcengine lens_lqir for upscaling');
-                upscaledUrl = await volcengineProvider.upscaleImage(imageUrl, targetScale);
+                console.log('[API /upscale] Using Volcengine lens_nnsr2_pic_common for upscaling');
+                upscaledUrl = await volcengineProvider.upscaleImageNNSR(imageUrl);
                 return NextResponse.json({
                     success: true,
                     url: upscaledUrl,

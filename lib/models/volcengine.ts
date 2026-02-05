@@ -1923,4 +1923,79 @@ export class VolcengineProvider implements ModelProvider {
             throw error
         }
     }
+
+    // 画质增强 - x2 超分辨率 (NNSR 算法)
+    async upscaleImageNNSR(imageUrl: string): Promise<string> {
+        console.log('[VolcengineProvider] Upscaling image with lens_nnsr2_pic_common')
+
+        try {
+            // 准备图片数据
+            let imageBase64: string = ''
+
+            if (imageUrl.startsWith('data:')) {
+                imageBase64 = imageUrl.split(',')[1]
+            } else {
+                const response = await fetch(imageUrl)
+                const buffer = await response.arrayBuffer()
+                imageBase64 = Buffer.from(buffer).toString('base64')
+            }
+
+            const baseUrl = 'https://visual.volcengineapi.com'
+            const path = '/'
+            const query = 'Action=CVProcess&Version=2022-08-31'
+
+            const requestBody = {
+                req_key: 'lens_nnsr2_pic_common',
+                binary_data_base64: [imageBase64],
+                model_quality: 'MQ',
+                result_format: 0, // png
+                jpg_quality: 95,
+                return_url: true,
+                logo_info: {
+                    add_logo: false
+                }
+            }
+
+            const body = JSON.stringify(requestBody)
+            const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
+
+            const headers: Record<string, string> = {
+                'Content-Type': 'application/json',
+                'Host': 'visual.volcengineapi.com',
+                'X-Date': timestamp
+            }
+
+            const authorization = this.buildAuthorizationHeader('POST', path, query, headers, body, timestamp)
+            headers['Authorization'] = authorization
+
+            const response = await fetch(`${baseUrl}?${query}`, {
+                method: 'POST',
+                headers: headers,
+                body: body
+            })
+
+            if (!response.ok) {
+                const errorText = await response.text()
+                throw new Error(`Volcengine NNSR API error: ${errorText}`)
+            }
+
+            const result = await response.json()
+            console.log('[VolcengineProvider] NNSR response:', JSON.stringify(result, null, 2))
+
+            if (result.code !== 10000 && result.status !== 10000) {
+                throw new Error(`API returned error: ${result.message || 'Unknown error'}`)
+            }
+
+            const resultUrl = result.data?.image_urls?.[0] || result.data?.image_url
+            if (resultUrl) return resultUrl
+
+            const resultBase64 = result.data?.binary_data_base64?.[0]
+            if (resultBase64) return `data:image/png;base64,${resultBase64}`
+
+            throw new Error('No image in NNSR response')
+        } catch (error: any) {
+            console.error('[VolcengineProvider] NNSR error:', error)
+            throw error
+        }
+    }
 }

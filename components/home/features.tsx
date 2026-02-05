@@ -82,6 +82,7 @@ function FeatureItem({ feature, index }: { feature: typeof features[0], index: n
                         src={feature.image}
                         alt={feature.title}
                         fill
+                        sizes="(max-width: 768px) 100vw, 50vw"
                         className="object-cover transition-transform duration-700 hover:scale-105"
                     />
                 </div>

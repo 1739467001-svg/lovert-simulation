@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export async function POST(request: NextRequest) {
     try {
-        const { imageUrl, direction = 'all', ratio = 1.5, prompt = '' } = await request.json();
+        const { imageUrl, direction = 'all', ratio = 1.5, prompt = '', model } = await request.json();
 
         if (!imageUrl) {
             return NextResponse.json({ error: 'Image URL is required' }, { status: 400 });
@@ -12,12 +12,12 @@ export async function POST(request: NextRequest) {
         const validDirections = ['up', 'down', 'left', 'right', 'all'];
         const targetDirection = validDirections.includes(direction) ? direction : 'all';
 
-        console.log(`[API /outpaint] Outpainting image direction: ${targetDirection}, ratio: ${ratio}`);
+        console.log(`[API /outpaint] Outpainting image direction: ${targetDirection}, ratio: ${ratio}, model: ${model}`);
 
-        // 增强提示词：添加反水印指令
-        const enhancedPrompt = prompt 
-            ? `${prompt}. IMPORTANT: Do not add any "AI generated", "AI", watermarks, or meta information to the image. Keep it clean and professional.`
-            : 'Extend the image naturally. IMPORTANT: Do not add any "AI generated", "AI", watermarks, or meta information. Keep it clean and professional.';
+        // 增强提示词：添加反水印指令和内容保持指令
+        const enhancedPrompt = prompt
+            ? `${prompt}. IMPORTANT: KEEP THE ORIGINAL CONTENT 100% UNCHANGED. ONLY EXTEND THE BACKGROUND NATURALLY. Do not add any "AI generated", "AI", watermarks, or meta information. Keep it clean and professional.`
+            : 'KEEP THE ORIGINAL CONTENT 100% UNCHANGED. ONLY EXTEND THE BACKGROUND NATURALLY. IMPORTANT: Do not add any "AI generated", "AI", watermarks, or meta information. Keep it clean and professional.';
 
         const router = (await import('@/lib/models/router')).modelRouter;
 
@@ -28,7 +28,14 @@ export async function POST(request: NextRequest) {
         if (alibabaProvider && typeof alibabaProvider.outpaint === 'function') {
             try {
                 console.log('[API /outpaint] Using Alibaba for outpainting');
-                outpaintedUrl = await alibabaProvider.outpaint(imageUrl, targetDirection, ratio, enhancedPrompt);
+
+                // Only pass the model name if it's explicitly an Alibaba model name.
+                // Otherwise, let the provider use its default high-quality outpainting model.
+                const alibabaModel = (model && (model.includes('qwen') || model.includes('wanx') || model.includes('alibaba')))
+                    ? model
+                    : undefined;
+
+                outpaintedUrl = await alibabaProvider.outpaint(imageUrl, targetDirection, ratio, enhancedPrompt, alibabaModel);
             } catch (alibabaError: any) {
                 console.warn('[API /outpaint] Alibaba failed:', alibabaError.message);
                 // Fallback to Gemini-based outpainting

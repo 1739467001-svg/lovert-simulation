@@ -86,7 +86,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
     const [isAIEditDialogOpen, setIsAIEditDialogOpen] = useState(false)
     const [isUpscaleDialogOpen, setIsUpscaleDialogOpen] = useState(false)
     const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
-    const { selectedIds, removeBackground, mockupTargetId, mockupState, layers, isTextEditing } = useCanvasStore()
+    const { selectedIds, removeBackground, mockupTargetId, mockupState, layers, isTextEditing, setIsExpanding } = useCanvasStore()
 
     if (selectedIds.length === 0) return null
 
@@ -95,6 +95,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
 
     // 🔥 Mockup 模式：只显示简化的工具栏
     const isInMockupMode = mockupTargetId === selectedIds[0] && (mockupState === 'ready' || mockupState === 'mockup_mode')
+    const { isExpanding } = useCanvasStore()
 
     const handleRemoveBg = async () => {
         if (selectedIds.length > 0) {
@@ -105,7 +106,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
     return (
         <>
             {/* Top-left: icon only (no filename) */}
-            {!isUpscaleDialogOpen && (
+            {!isUpscaleDialogOpen && !isExpanding && (
                 <div
                     className="absolute flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm"
                     style={{
@@ -121,7 +122,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
             )}
 
             {/* Top-right: dimensions */}
-            {!isUpscaleDialogOpen && layerWidth && layerHeight && (
+            {!isUpscaleDialogOpen && !isExpanding && layerWidth && layerHeight && (
                 <div
                     className="absolute text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm"
                     style={{
@@ -135,7 +136,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
             )}
 
             {/* Main Toolbar */}
-            {!isUpscaleDialogOpen && (
+            {!isUpscaleDialogOpen && !isExpanding && (
                 <div
                     className="absolute bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.12)] border border-gray-100/50 px-1.5 py-1.5 flex items-center gap-0 z-[100] animate-in fade-in slide-in-from-bottom-2 duration-200"
                     style={{ top: y - 96, left: x, transform: 'translateX(-50%)' }}
@@ -313,11 +314,10 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                                         }}
                                     />
 
-                                    {/* 扩展 */}
                                     <ContextButton
                                         icon={ExpandIcon}
                                         label="扩展"
-                                        onClick={() => setIsExtendDialogOpen(true)}
+                                        onClick={() => setIsExpanding(true)}
                                     />
                                 </>
                             )}
@@ -393,7 +393,7 @@ function ContextButton({ icon: Icon, label, onClick, iconOnly, badge, isActive }
 
 // Quick Edit Tab Button - Shown below the selection
 export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: number }) {
-    const { layers, selectedIds, generativeFill, setIsQuickEditing } = useCanvasStore()
+    const { layers, selectedIds, generativeFill, setIsQuickEditing, isExpanding } = useCanvasStore()
     const [isEditing, setIsEditing] = useState(false)
     const [inputValue, setInputValue] = useState("")
     const [isGenerating, setIsGenerating] = useState(false)
@@ -464,6 +464,7 @@ export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: nu
     }, [isEditing])
 
     if (!selectedLayer || selectedLayer.type !== 'image') return null
+    if (isExpanding) return null
 
     return (
         <div

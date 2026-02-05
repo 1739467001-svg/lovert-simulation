@@ -213,23 +213,51 @@ export class AlibabaProvider implements ModelProvider {
     }
 
     private async ensurePublicUrl(url: string): Promise<string> {
-        if (!url.startsWith('/uploads/')) return url;
+        // If it's already an Aliyun OSS URL, it's fine
+        if (url.includes('aliyuncs.com')) return url;
 
-        try {
-            const filePath = path.join(process.cwd(), 'public', url);
-            console.log(`[AlibabaProvider] Uploading local image to OSS: ${filePath}`);
-            if (fs.existsSync(filePath)) {
-                const fileBuffer = fs.readFileSync(filePath);
-                const ext = path.extname(filePath).toLowerCase();
-                const mimeType = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : 'image/jpeg');
-                const filename = `uploads/${path.basename(filePath)}`;
-                const ossUrl = await ossStorage.upload(filename, fileBuffer, mimeType);
-                console.log(`[AlibabaProvider] Successfully uploaded to OSS: ${ossUrl}`);
-                return ossUrl;
+        // If it's a local upload
+        if (url.startsWith('/uploads/')) {
+            try {
+                const filePath = path.join(process.cwd(), 'public', url);
+                console.log(`[AlibabaProvider] Uploading local image to OSS: ${filePath}`);
+                if (fs.existsSync(filePath)) {
+                    const fileBuffer = fs.readFileSync(filePath);
+                    const ext = path.extname(filePath).toLowerCase();
+                    const mimeType = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : 'image/jpeg');
+                    const filename = `uploads/${path.basename(filePath)}`;
+                    const ossUrl = await ossStorage.upload(filename, fileBuffer, mimeType);
+                    console.log(`[AlibabaProvider] Successfully uploaded to OSS: ${ossUrl}`);
+                    return ossUrl;
+                }
+            } catch (err) {
+                console.error('[AlibabaProvider] Local OSS upload failed:', err);
             }
-        } catch (err) {
-            console.error('[AlibabaProvider] OSS upload failed, falling back to original URL:', err);
         }
+
+        // If it's an external URL (e.g. storage.googleapis.com) that Alibaba might struggle to download
+        if (url.startsWith('http')) {
+            try {
+                console.log(`[AlibabaProvider] Proxying external image through OSS: ${url}`);
+                const response = await fetch(url);
+                if (!response.ok) throw new Error(`Failed to fetch image: ${response.statusText}`);
+
+                const arrayBuffer = await response.arrayBuffer();
+                const buffer = Buffer.from(arrayBuffer);
+                const contentType = response.headers.get('content-type') || 'image/jpeg';
+
+                // Generate a unique filename for the proxy
+                const ext = contentType.split('/')[1] || 'jpg';
+                const filename = `proxy/ext_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
+
+                const ossUrl = await ossStorage.upload(filename, buffer, contentType);
+                console.log(`[AlibabaProvider] Successfully proxied through OSS: ${ossUrl}`);
+                return ossUrl;
+            } catch (err) {
+                console.error('[AlibabaProvider] External proxy upload failed:', err);
+            }
+        }
+
         return url;
     }
 
@@ -383,7 +411,7 @@ export class AlibabaProvider implements ModelProvider {
 
         throw new Error('No task ID in legacy segmentation response')
     }
-    async editImage(imageUrls: string[], prompt: string) {
+    async editImage(imageUrls: string[], prompt: string, options: { size?: string, n?: number } = {}) {
         console.log('========================================')
         console.log('[阿里云 editImage] 开始图片编辑')
         console.log('[阿里云 editImage] 图片数量:', imageUrls.length)
@@ -426,11 +454,11 @@ export class AlibabaProvider implements ModelProvider {
                     ]
                 },
                 parameters: {
-                    n: 1,
+                    n: options.n || 1,
                     negative_prompt: '模糊, 低质量, 变形, 水印, 多余的手指',
                     prompt_extend: true,
                     watermark: false,
-                    size: '1024*1024'
+                    size: options.size || '1024*1024'
                 }
             })
         })
@@ -579,7 +607,7 @@ export class AlibabaProvider implements ModelProvider {
         const finalMaskImageUrl = options.maskImageUrl ? await this.ensurePublicUrl(options.maskImageUrl) : undefined;
 
         const body: any = {
-            model: process.env.ALIBABA_MODEL_EDIT_WANX || 'wanx-v2.1-imageedit',  // 最新版本
+            model: process.env.ALIBABA_MODEL_EDIT_WANX || 'wen-image-edit-max',  // Correct Wanx 2.1 Edit model
             input: {
                 function: options.function,
                 prompt: options.prompt,
@@ -610,6 +638,7 @@ export class AlibabaProvider implements ModelProvider {
 
         if (!response.ok) {
             const error = await response.json();
+            console.error('[AlibabaProvider] Wanx 2.1 Image Edit API error:', JSON.stringify(error));
             throw new Error(`Alibaba Wanx 2.1 Image Edit API error: ${JSON.stringify(error)}`);
         }
 
@@ -621,12 +650,47 @@ export class AlibabaProvider implements ModelProvider {
         throw new Error('No task ID in Wanx 2.1 Image Edit response');
     }
 
-    // Outpaint using wanx2.1-imageedit 'expand' function
-    async outpaint(imageUrl: string, direction: string, ratio: number, prompt: string = ''): Promise<string> {
-        console.log(`[AlibabaProvider] Outpainting using wanx2.1 expand function`);
+    // Outpaint using wanx2.1-imageedit 'expand' function or qwen-image-edit-max
+    async outpaint(imageUrl: string, direction: string, ratio: number, prompt: string = '', model?: string): Promise<string> {
+        console.log(`[AlibabaProvider] Outpainting (model: ${model || 'default'})`);
         console.log(`[AlibabaProvider] Direction: ${direction}, Ratio: ${ratio}`);
 
-        // Map direction to expand_direction parameter
+        // Default to Qwen for outpainting as it's more robust and matches user expectation
+        const isQwen = !model || model === 'default' || model === 'alibaba-qwen-edit' || (model && model.includes('qwen-image-edit'));
+
+        if (isQwen) {
+            console.log('[AlibabaProvider] Using qwen-image-edit-max for expansion');
+
+            // Map direction for prompt
+            const directionTextMap: { [key: string]: string } = {
+                'up': '上方',
+                'down': '下方',
+                'left': '左侧',
+                'right': '右侧',
+                'all': '四周'
+            };
+            const dirText = directionTextMap[direction] || '四周';
+            // Construct expansion prompt - use stronger weight on original preservation
+            const expansionPrompt = prompt || `保持原图所有内容100%不变，严禁重绘原图。仅向${dirText}方向自然平滑地延伸画面背景，补全细节，确保延伸部分与原图风格、色彩和光影完全一致。`;
+
+            // Map ratio to standard size strings for Qwen
+            // Support more standard resolutions to match ghost area
+            let size = '1024*1024';
+            if (ratio >= 2.2) size = '2048*872';        // 21:9
+            else if (ratio >= 1.7) size = '1920*1080';  // 16:9
+            else if (ratio >= 1.45) size = '1536*1024'; // 3:2
+            else if (ratio >= 1.3) size = '1440*1080';  // 4:3
+            else if (ratio >= 0.9) size = '1024*1024';  // 1:1
+            else if (ratio >= 0.7) size = '1080*1440';  // 3:4
+            else if (ratio >= 0.6) size = '1024*1536';  // 2:3
+            else if (ratio >= 0.5) size = '1080*1920';  // 9:16
+            else size = '872*2048';                     // Tall
+
+            // Note: editImage handles the actual API call
+            return this.editImage([imageUrl], expansionPrompt, { size });
+        }
+
+        // Map direction to expand_direction parameter for Wanx
         // wanx2.1 expand supports: 'left', 'right', 'top', 'bottom', 'all'
         const directionMap: { [key: string]: string } = {
             'up': 'top',
@@ -641,7 +705,7 @@ export class AlibabaProvider implements ModelProvider {
         const expandRatio = Math.max(1.0, Math.min(3.0, ratio)); // Clamp between 1.0 and 3.0
 
         // Build prompt for expansion
-        const expandPrompt = prompt || '保持原图风格，自然延续画面内容';
+        const expandPrompt = prompt || '保持原图内容不变，自然延伸四周画面背景';
 
         return this.imageEditWanx({
             function: 'expand',
@@ -649,7 +713,7 @@ export class AlibabaProvider implements ModelProvider {
             baseImageUrl: imageUrl,
             extraParameters: {
                 expand_direction: expandDirection,
-                expand_ratio: expandRatio
+                expand_ratio: 1.5 // Standardize to 1.5x expansion for stability
             }
         });
     }

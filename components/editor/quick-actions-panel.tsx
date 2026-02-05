@@ -60,11 +60,6 @@ export function QuickActionsPanel({
                 <ActionIcon icon={AlignRight} label="Align Right" onClick={() => { }} />
             </div>
 
-            <div className="bg-gray-50/50 border-t border-gray-100 px-2 py-1.5 flex justify-center">
-                <button className="text-[10px] text-gray-500 font-semibold px-2.5 py-1 bg-white rounded-lg shadow-sm border border-gray-100 hover:bg-gray-50 transition-colors">
-                    快捷编辑 Tab
-                </button>
-            </div>
         </div>
     )
 }

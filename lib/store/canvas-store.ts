@@ -122,7 +122,7 @@ interface CanvasState {
     tool: 'select' | 'hand' | 'mark' | 'rect' | 'circle' | 'triangle' | 'star' |
     'text-rect' | 'text-circle' | 'text-bubble' | 'text-arrow' | 'text-other' |
     'text' | 'pencil' | 'pen' | 'generator' | 'video-generator' |
-    'new' | 'upload-image' | 'upload-video' | 'smart-board' | 'text-arrow-left'
+    'new' | 'upload-image' | 'upload-video' | 'smart-board' | 'text-arrow-left' | 'expand'
 
     zoom: number
     stagePos: { x: number; y: number } // Canvas stage position offset
@@ -132,6 +132,7 @@ interface CanvasState {
     isTextEditing: boolean
     isGenerativeFilling: boolean
     isQuickEditing: boolean
+    isExpanding: boolean
 
 
     // Marking Tool
@@ -173,6 +174,7 @@ interface CanvasState {
     setIsTextEditing: (isTextEditing: boolean) => void
     setIsGenerativeFilling: (isGenerativeFilling: boolean) => void
     setIsQuickEditing: (isQuickEditing: boolean) => void
+    setIsExpanding: (isExpanding: boolean) => void
     generativeFill: (id: string, maskData: string, prompt: string) => Promise<void>
     editText: (id: string, originalText: string | Array<{ originalText: string, newText: string }>, newText?: string, maskImage?: string) => Promise<void>
     explodeLayer: (id: string) => Promise<void>
@@ -254,6 +256,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     isTextEditing: false,
     isGenerativeFilling: false,
     isQuickEditing: false,
+    isExpanding: false,
 
     isMerging: false,
 
@@ -1323,6 +1326,7 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     setIsTextEditing: (isTextEditing) => set({ isTextEditing }),
     setIsGenerativeFilling: (isGenerativeFilling) => set({ isGenerativeFilling }),
     setIsQuickEditing: (isQuickEditing) => set({ isQuickEditing }),
+    setIsExpanding: (isExpanding) => set({ isExpanding }),
 
     upscaleLayer: async (id, scale) => {
         const layer = get().layers.find(l => l.id === id)
@@ -1399,10 +1403,18 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         }))
 
         try {
+            const { selectedModel } = (await import('./agent-store')).useAgentStore.getState()
+
             const response = await fetch('/api/outpaint', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ imageUrl: layer.src, direction, ratio, prompt })
+                body: JSON.stringify({
+                    imageUrl: layer.src,
+                    direction,
+                    ratio,
+                    prompt,
+                    model: selectedModel
+                })
             })
 
             const data = await response.json()
