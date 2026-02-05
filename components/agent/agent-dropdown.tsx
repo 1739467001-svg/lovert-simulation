@@ -20,11 +20,11 @@ export function AgentDropdown() {
         <div className="relative">
             <button
                 onClick={() => setIsOpen(!isOpen)}
-                className="flex items-center gap-2 px-3 py-1.5 bg-white border border-[#147DFF] text-[#147DFF] rounded-full text-xs font-medium hover:bg-[#E6F2FF] transition-colors"
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#147DFF] text-[#147DFF] rounded-full text-[12px] font-medium hover:bg-[#F0F7FF] transition-all"
             >
-                <Sparkles className="w-3 h-3" />
+                <Sparkles className="w-3.5 h-3.5" strokeWidth={2.5} />
                 <span>{currentOption.label}</span>
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="w-3 h-3 opacity-60" />
             </button>
 
             {isOpen && (

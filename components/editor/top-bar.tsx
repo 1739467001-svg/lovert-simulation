@@ -25,6 +25,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import { useAgentStore } from "@/lib/store/agent-store"
+import { Modal } from "@/components/ui/modal"
+import { Input } from "@/components/ui/input"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -43,6 +45,11 @@ export function TopBar() {
     const [projectName, setProjectName] = useState("Untitled")
     const [isEditing, setIsEditing] = useState(false)
     const inputRef = useRef<HTMLInputElement>(null)
+
+    // New Project Modal State
+    const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false)
+    const [newProjectTitle, setNewProjectTitle] = useState("")
+    const [isCreatingProject, setIsCreatingProject] = useState(false)
 
     // Placeholder handlers for now
     // 撤销/重做历史记录
@@ -81,19 +88,31 @@ export function TopBar() {
         }
     }
 
-    const handleNewProject = async () => {
+    const handleNewProject = () => {
+        setNewProjectTitle("")
+        setIsNewProjectModalOpen(true)
+    }
+
+    const handleConfirmCreate = async () => {
+        if (!newProjectTitle.trim()) return
+
+        setIsCreatingProject(true)
         try {
             const response = await fetch('/api/projects', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ title: 'Untitled Project' })
+                body: JSON.stringify({ title: newProjectTitle.trim() })
             })
             const data = await response.json()
             if (data.id) {
-                router.push(`/editor/${data.id}`)
+                // Open in new tab
+                window.open(`/canvas/${data.id}`, '_blank')
+                setIsNewProjectModalOpen(false)
             }
         } catch (error) {
             console.error("创建项目失败:", error)
+        } finally {
+            setIsCreatingProject(false)
         }
     }
 
@@ -201,7 +220,7 @@ export function TopBar() {
                                 <span className="text-xs">主页</span>
                             </span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => router.push('/projects')}>
+                        <DropdownMenuItem onClick={() => window.open('/projects', '_blank')}>
                             <span className="flex items-center gap-2">
                                 <FolderOpen className="w-4 h-4" />
                                 <span className="text-xs">项目库</span>
@@ -345,6 +364,47 @@ export function TopBar() {
                     </Button>
                 )}
             </div>
+
+            {/* New Project Modal */}
+            <Modal
+                isOpen={isNewProjectModalOpen}
+                onClose={() => setIsNewProjectModalOpen(false)}
+                title="新建项目"
+                variant="light"
+                className="max-w-md"
+            >
+                <div className="flex flex-col gap-4 mt-2">
+                    <div className="flex flex-col gap-2">
+                        <label className="text-sm font-medium text-gray-700">项目名称</label>
+                        <Input
+                            value={newProjectTitle}
+                            onChange={(e) => setNewProjectTitle(e.target.value)}
+                            placeholder="请输入项目名称"
+                            className="bg-gray-50 border-gray-200 text-gray-900 focus:bg-white transition-colors"
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleConfirmCreate()
+                            }}
+                            autoFocus
+                        />
+                    </div>
+                    <div className="flex justify-end gap-2 mt-2">
+                        <Button
+                            variant="ghost"
+                            onClick={() => setIsNewProjectModalOpen(false)}
+                            className="text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                        >
+                            取消
+                        </Button>
+                        <Button
+                            onClick={handleConfirmCreate}
+                            disabled={!newProjectTitle.trim() || isCreatingProject}
+                            className="bg-black text-white hover:bg-gray-800"
+                        >
+                            {isCreatingProject ? '创建中...' : '创建'}
+                        </Button>
+                    </div>
+                </div>
+            </Modal>
         </header>
     )
 }

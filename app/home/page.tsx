@@ -7,12 +7,11 @@ import { motion, AnimatePresence } from "framer-motion"
 import {
     Plus,
     Home,
-    FileText,
     User,
     HelpCircle,
     Paperclip,
     MapPin,
-    Zap,
+    Zap, // Keeping original Zap as well if used elsewhere, but we map it to Bolt below too? No, let's just use Zap or Bolt.
     Globe,
     Box,
     ArrowUp,
@@ -26,10 +25,14 @@ import {
     Paintbrush,
     ShoppingBag,
     Video,
-    Loader2
+    Loader2,
+    Folder,
+    Info,
+    Lightbulb,
+    Zap as Bolt // Renaming Zap to Bolt for clarity as per design
 } from "lucide-react"
-import { AgentDropdown } from "@/components/agent/agent-dropdown"
-import { ModeToggles } from "@/components/agent/mode-toggles"
+// import { AgentDropdown } from "@/components/agent/agent-dropdown"
+// import { ModeToggles } from "@/components/agent/mode-toggles"
 import { useAgentStore } from "@/lib/store/agent-store"
 import { Tooltip } from "@/components/ui/tooltip"
 
@@ -80,7 +83,7 @@ export default function HomePage() {
     const [placeholderText, setPlaceholderText] = useState("")
     const [placeholderIndex, setPlaceholderIndex] = useState(0)
 
-    const { thinkingMode, networkMode } = useAgentStore()
+    const { thinkingMode, fastMode, networkMode, toggleFastMode, toggleNetworkMode } = useAgentStore()
 
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(false)
@@ -143,8 +146,8 @@ export default function HomePage() {
             // Generate a short title from the prompt (max 30 characters)
             let title = 'Untitled Project'
             if (prompt.trim()) {
-                // Extract key words or use first part of prompt
-                const cleanPrompt = prompt.trim().replace(/^让\s*Lovart\s*/i, '')
+                // Extract key words
+                const cleanPrompt = prompt.trim()
                 title = cleanPrompt.length > 30 ? cleanPrompt.substring(0, 30) + '...' : cleanPrompt
             }
 
@@ -164,7 +167,6 @@ export default function HomePage() {
             const data = await res.json()
             if (data.id) {
                 // Open in new tab with prompt as query parameter
-                // 🔥 Also pass the selected model
                 const modelParam = selectedModel.id ? `&model=${selectedModel.id}` : ''
                 window.open(`/canvas/${data.id}?prompt=${encodeURIComponent(prompt)}${modelParam}`, '_blank')
                 // Clear the input
@@ -193,21 +195,22 @@ export default function HomePage() {
     return (
         <div className="min-h-screen bg-gray-50 flex">
             {/* Left Icon Sidebar */}
-            <aside className="w-20 bg-white border-r border-gray-100 flex flex-col items-center justify-center fixed left-0 top-0 bottom-0 z-40">
+            <aside className="w-20 bg-transparent flex flex-col items-center justify-center fixed left-0 top-0 bottom-0 z-40 pointer-events-none">
                 {/* Navigation Pill - Centered */}
-                <div className="bg-gray-100 rounded-full py-5 px-2 flex flex-col items-center gap-5">
+                {/* Navigation Pill - Centered */}
+                <div className="bg-white border-[0.5px] border-gray-300 rounded-full py-2 px-2 flex flex-col items-center gap-2 shadow-[0_4px_8px_rgba(0,0,0,0.04)] pointer-events-auto w-[52px]">
                     {/* Main Action Button - Above Home */}
                     <button
                         onClick={() => handleCreateProject()}
                         disabled={isLoading}
-                        className="w-10 h-10 bg-black hover:bg-gray-800 disabled:opacity-50 text-white rounded-full flex items-center justify-center shadow-lg transition-all hover:scale-105">
+                        className="w-9 h-9 bg-[#141414] hover:bg-black disabled:opacity-50 text-white rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 mb-3 mt-1 shadow-sm">
                         {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-5 h-5" />}
                     </button>
 
                     <SidebarIcon icon={Home} label="Home" active />
-                    <SidebarIcon icon={FileText} label="Projects" />
+                    <SidebarIcon icon={Folder} label="Projects" onClick={() => router.push('/projects')} />
                     <SidebarIcon icon={User} label="Profile" />
-                    <SidebarIcon icon={HelpCircle} label="Help" />
+                    <SidebarIcon icon={Info} label="Info" />
                 </div>
             </aside>
 
@@ -255,26 +258,26 @@ export default function HomePage() {
                         </div>
                         <p className="text-gray-400 mb-8">懂你的设计代理，帮你搞定一切</p>
 
-                        {/* Prompt Input Card - EXACT MATCH */}
-                        <div className="bg-white border border-gray-200 rounded-2xl shadow-sm w-full max-w-[750px] mx-auto relative">
-                            <div className="p-5">
-                                {/* Textarea - Full Width, Larger */}
+                        {/* Prompt Input Card - REDESIGNED */}
+                        <div className="bg-[#F7F7F7] border-[0.5px] border-[#C4C4C4] rounded-[16px] shadow-[0px_4px_16px_0px_rgba(0,0,0,0.1)] w-full max-w-[730px] mx-auto relative flex flex-col min-h-[121px]">
+                            <div className="p-4 flex-1 relative">
+                                {/* Textarea */}
                                 <textarea
                                     value={prompt}
                                     onChange={(e) => setPrompt(e.target.value)}
                                     onKeyDown={handleKeyDown}
                                     placeholder={placeholderText}
-                                    className="w-full resize-none border-none outline-none text-gray-900 placeholder-gray-400 text-[15px] min-h-[72px] leading-relaxed"
+                                    className="w-full resize-none border-none outline-none bg-transparent text-[#363636] placeholder-[#363636] text-[14px] leading-[1.8] min-h-[80px] font-sans"
                                     rows={3}
                                 />
 
-                                {/* Bottom Row - Paperclip on left, icons on right */}
-                                <div className="flex items-center justify-between mt-3">
-                                    {/* Left side - Upload button + file preview */}
-                                    <div className="flex items-center gap-2">
+                                {/* Bottom Row */}
+                                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                                    {/* Left side */}
+                                    <div className="flex items-center gap-2 pointer-events-auto">
                                         <Tooltip content="添加图片" side="top">
-                                            <label className="w-8 h-8 text-gray-400 hover:text-gray-600 rounded-full flex items-center justify-center transition-colors hover:bg-gray-50 cursor-pointer">
-                                                <Paperclip className="w-[18px] h-[18px]" />
+                                            <label className="w-8 h-8 rounded-full border-[0.5px] border-[#C4C4C4] flex items-center justify-center transition-colors hover:bg-black/5 cursor-pointer text-[#363636]">
+                                                <Paperclip className="w-4 h-4" />
                                                 <input
                                                     type="file"
                                                     className="hidden"
@@ -297,8 +300,6 @@ export default function HomePage() {
                                             </label>
                                         </Tooltip>
 
-                                        <AgentDropdown />
-
                                         {uploadedFile && (
                                             <div className="flex items-center gap-2 bg-gray-50 px-2 py-1 rounded-lg border border-gray-100">
                                                 <img src={uploadedFile.preview} alt="Preview" className="w-6 h-6 rounded object-cover" />
@@ -314,18 +315,44 @@ export default function HomePage() {
                                     </div>
 
                                     {/* Right side - Action icons */}
-                                    <div className="flex items-center gap-1">
-                                        <ModeToggles side="bottom" />
-
-                                        <div className="w-px h-4 bg-gray-200 mx-1" />
+                                    <div className="flex items-center gap-1 pointer-events-auto">
+                                        <Tooltip content="灵感" side="top">
+                                            <button className="w-7 h-8 rounded-md flex items-center justify-center text-[#363636] hover:bg-[#0C0C0D0A] transition-colors">
+                                                <Lightbulb className="w-5 h-5" />
+                                            </button>
+                                        </Tooltip>
+                                        <Tooltip content="极速模式" side="top">
+                                            <button
+                                                onClick={toggleFastMode}
+                                                className={`w-7 h-8 rounded-md flex items-center justify-center transition-colors ${fastMode ? 'text-[#147DFF] bg-[#3D9BFF1A]' : 'text-[#363636] hover:bg-[#0C0C0D0A]'}`}
+                                            >
+                                                <Bolt className="w-5 h-5" />
+                                            </button>
+                                        </Tooltip>
+                                        <Tooltip content="联网搜索" side="top">
+                                            <button
+                                                onClick={toggleNetworkMode}
+                                                className={`w-7 h-8 rounded-md flex items-center justify-center transition-colors ${networkMode ? 'text-[#147DFF] bg-[#3D9BFF1A]' : 'text-[#363636] hover:bg-[#0C0C0D0A]'}`}
+                                            >
+                                                <Globe className="w-5 h-5" />
+                                            </button>
+                                        </Tooltip>
+                                        <Tooltip content="模型选择" side="top">
+                                            <button
+                                                onClick={() => setShowModelPicker(!showModelPicker)}
+                                                className="w-7 h-8 rounded-md flex items-center justify-center transition-colors mx-1 w-8 h-8 rounded-full border-[0.5px] bg-[#3D9BFF1A] border-[#147DFF] text-[#147DFF]"
+                                            >
+                                                <Box className="w-4 h-4" />
+                                            </button>
+                                        </Tooltip>
 
                                         <Tooltip content="发送" side="top">
                                             <button
                                                 onClick={handleSubmit}
                                                 disabled={(!prompt.trim() && !uploadedFile) || isLoading}
-                                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${(!prompt.trim() && !uploadedFile) || isLoading
-                                                    ? 'bg-gray-100 text-gray-300 cursor-not-allowed'
-                                                    : 'bg-black text-white hover:bg-gray-800 shadow-md transform hover:scale-105'
+                                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ml-1 ${(!prompt.trim() && !uploadedFile) || isLoading
+                                                    ? 'bg-[#2F3640] text-white opacity-50 cursor-not-allowed'
+                                                    : 'bg-[#2F3640] text-white hover:bg-[#4A535F] shadow-md transform hover:scale-105'
                                                     }`}
                                             >
                                                 {isLoading ? (
@@ -337,77 +364,86 @@ export default function HomePage() {
                                         </Tooltip>
                                     </div>
                                 </div>
-                            </div>
 
-                            {/* Model Picker Popup */}
-                            <AnimatePresence>
-                                {showModelPicker && (
-                                    <motion.div
-                                        initial={{ opacity: 0, y: -10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -10 }}
-                                        className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-[320px] bg-white rounded-xl shadow-2xl border border-gray-100 overflow-hidden z-50"
-                                    >
-                                        {/* Header */}
-                                        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-                                            <span className="font-semibold text-gray-900">Models</span>
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-sm text-gray-500">Auto</span>
-                                                <button
-                                                    onClick={() => setAutoMode(!autoMode)}
-                                                    className={`w-10 h-5 rounded-full transition-colors ${autoMode ? 'bg-blue-500' : 'bg-gray-200'}`}
-                                                >
-                                                    <div className={`w-4 h-4 bg-white rounded-full shadow transition-transform ${autoMode ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                                                </button>
+                                {/* Model Picker Popup */}
+                                <AnimatePresence>
+                                    {showModelPicker && (
+                                        <motion.div
+                                            initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                                            exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                                            transition={{ duration: 0.2 }}
+                                            className="absolute left-1/2 -translate-x-1/2 top-full mt-3 w-[360px] bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden z-50 flex flex-col max-h-[480px]"
+                                        >
+                                            {/* Header - Fixed */}
+                                            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 flex-shrink-0">
+                                                <span className="font-semibold text-gray-900 text-base">Models</span>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-sm text-gray-500 font-medium">Auto</span>
+                                                    <button
+                                                        onClick={() => setAutoMode(!autoMode)}
+                                                        className={`w-9 h-5 rounded-full transition-colors relative ${autoMode ? 'bg-gray-900' : 'bg-gray-200'}`}
+                                                    >
+                                                        <div className={`absolute top-1 left-1 w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${autoMode ? 'translate-x-4' : 'translate-x-0'}`} />
+                                                    </button>
+                                                </div>
                                             </div>
-                                        </div>
 
-                                        {/* Tabs */}
-                                        <div className="flex border-b border-gray-100">
-                                            {(['Image', 'Video', '3D'] as const).map((tab) => (
-                                                <button
-                                                    key={tab}
-                                                    onClick={() => setModelTab(tab)}
-                                                    className={`flex-1 py-2.5 text-sm font-medium transition-colors ${modelTab === tab
-                                                        ? 'text-gray-900 border-b-2 border-gray-900'
-                                                        : 'text-gray-400 hover:text-gray-600'
-                                                        }`}
-                                                >
-                                                    {tab}
-                                                </button>
-                                            ))}
-                                        </div>
+                                            {/* Tabs - Segmented Control */}
+                                            <div className="px-4 pt-3 pb-1 flex-shrink-0">
+                                                <div className="flex bg-gray-100 p-1 rounded-lg">
+                                                    {(['Image', 'Video', '3D'] as const).map((tab) => (
+                                                        <button
+                                                            key={tab}
+                                                            onClick={() => setModelTab(tab)}
+                                                            className={`flex-1 py-1.5 text-sm font-medium transition-all rounded-md ${modelTab === tab
+                                                                ? 'bg-white text-gray-900 shadow-sm'
+                                                                : 'text-gray-500 hover:text-gray-700'
+                                                                }`}
+                                                        >
+                                                            {tab}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
 
-                                        {/* Model List */}
-                                        <div className="p-2">
-                                            <p className="text-xs text-gray-400 px-2 py-1">{modelTab}</p>
-                                            {MODELS[modelTab].map((model) => (
-                                                <button
-                                                    key={model.id}
-                                                    onClick={() => {
-                                                        setSelectedModel(model)
-                                                        setShowModelPicker(false)
-                                                    }}
-                                                    className={`w-full px-3 py-3 rounded-lg text-left hover:bg-gray-50 flex items-start gap-3 transition-colors ${selectedModel.id === model.id ? 'bg-gray-50' : ''
-                                                        }`}
-                                                >
-                                                    <span className="text-xl mt-0.5">{model.icon}</span>
-                                                    <div className="flex-1">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="font-medium text-gray-900">{model.name}</span>
-                                                            {selectedModel.id === model.id && (
-                                                                <Check className="w-4 h-4 text-blue-500" />
-                                                            )}
-                                                        </div>
-                                                        <p className="text-xs text-gray-400 mt-0.5">{model.desc}</p>
-                                                        <p className="text-xs text-gray-300 mt-1">{model.time}</p>
-                                                    </div>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
+                                            {/* Model List - Scrollable */}
+                                            <div className="p-2 flex-1 overflow-y-auto min-h-[0]">
+                                                <p className="text-xs font-medium text-gray-400 px-3 py-2 uppercase tracking-wide">{modelTab}</p>
+                                                <div className="flex flex-col gap-1">
+                                                    {MODELS[modelTab].map((model) => (
+                                                        <button
+                                                            key={model.id}
+                                                            onClick={() => {
+                                                                setSelectedModel(model)
+                                                                setShowModelPicker(false)
+                                                            }}
+                                                            className={`w-full px-3 py-3 rounded-xl text-left hover:bg-gray-50 flex items-start gap-3 transition-colors group ${selectedModel.id === model.id ? 'bg-gray-50' : ''
+                                                                }`}
+                                                        >
+                                                            <span className="text-2xl mt-0.5 filter grayscale group-hover:grayscale-0 transition-all">{model.icon}</span>
+                                                            <div className="flex-1 min-w-0">
+                                                                <div className="flex items-center justify-between">
+                                                                    <span className="font-semibold text-gray-900 truncate pr-2">{model.name}</span>
+                                                                    {selectedModel.id === model.id && (
+                                                                        <div className="bg-black text-white rounded-full p-0.5">
+                                                                            <Check className="w-3 h-3" strokeWidth={3} />
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{model.desc}</p>
+                                                                <div className="flex items-center gap-2 mt-1.5">
+                                                                    <span className="text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded text-xs">{model.time}</span>
+                                                                </div>
+                                                            </div>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
                         </div>
 
                         {/* Category Chips */}
@@ -521,15 +557,19 @@ export default function HomePage() {
     )
 }
 
-function SidebarIcon({ icon: Icon, label, active }: { icon: any; label: string; active?: boolean }) {
+function SidebarIcon({ icon: Icon, label, active, onClick }: { icon: any; label: string; active?: boolean; onClick?: () => void }) {
     return (
         <button
-            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors group relative
-        ${active ? 'bg-white text-gray-900' : 'text-gray-400 hover:bg-gray-50 hover:text-gray-600'}
+            onClick={onClick}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 group relative
+        ${active
+                    ? 'bg-[#526D87]/15 text-[#141414]'
+                    : 'text-[#141414] hover:bg-gray-50'
+                }
       `}
             title={label}
         >
-            <Icon className="w-[22px] h-[22px]" />
+            <Icon className={`w-5 h-5 ${active ? 'stroke-[2px]' : 'stroke-[2px]'}`} />
         </button>
     )
 }

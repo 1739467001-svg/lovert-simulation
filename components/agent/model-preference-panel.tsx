@@ -1,6 +1,6 @@
 "use client"
 
-import { X } from 'lucide-react'
+import { X, Check } from 'lucide-react'
 import { useState } from 'react'
 import { useAgentStore } from '@/lib/store/agent-store'
 
@@ -60,31 +60,29 @@ export function ModelPreferencePanel({ isOpen, onClose, side = 'top' }: { isOpen
                 className="fixed inset-0 z-[60]"
                 onClick={onClose}
             />
-            <div className={`absolute ${side === 'top' ? 'bottom-full mb-4' : 'top-full mt-4'} right-0 w-[340px] bg-white rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.12)] border border-gray-100 z-[70] overflow-hidden animate-in fade-in ${side === 'top' ? 'slide-in-from-bottom-2' : 'slide-in-from-top-2'} duration-200`}>
-                {/* Header with Auto Toggle */}
-                <div className="flex items-center justify-between px-5 py-4">
-                    <h3 className="font-bold text-[15px] text-gray-900">模型偏好</h3>
+            <div className={`absolute ${side === 'top' ? 'bottom-full mb-4' : 'top-full mt-4'} right-0 w-[360px] bg-white rounded-2xl shadow-xl border border-gray-200 z-[70] overflow-hidden animate-in fade-in ${side === 'top' ? 'slide-in-from-bottom-2' : 'slide-in-from-top-2'} duration-200 flex flex-col max-h-[480px]`}>
+                {/* Header - Fixed */}
+                <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 flex-shrink-0">
+                    <span className="font-semibold text-gray-900 text-base">Models</span>
                     <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-400">自动</span>
+                        <span className="text-sm text-gray-500 font-medium">Auto</span>
                         <button
                             onClick={toggleAutoModelSelection}
-                            className={`w-9 h-5 rounded-full relative transition-colors ${autoModelSelection ? 'bg-black' : 'bg-gray-200'
-                                }`}
+                            className={`w-9 h-5 rounded-full relative transition-colors ${autoModelSelection ? 'bg-gray-900' : 'bg-gray-200'}`}
                         >
-                            <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${autoModelSelection ? 'left-[18px]' : 'left-0.5'
-                                }`} />
+                            <span className={`absolute top-1 left-1 w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${autoModelSelection ? 'translate-x-4' : 'translate-x-0'}`} />
                         </button>
                     </div>
                 </div>
 
-                {/* Pill Tabs */}
-                <div className="px-4 pb-4">
-                    <div className="flex p-1 bg-gray-100 rounded-xl">
+                {/* Tabs - Segmented Control */}
+                <div className="px-4 pt-3 pb-1 flex-shrink-0">
+                    <div className="flex bg-gray-100 p-1 rounded-lg">
                         {(['image', 'video', '3d'] as const).map((tab) => (
                             <button
                                 key={tab}
                                 onClick={() => setActiveTab(tab)}
-                                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${activeTab === tab
+                                className={`flex-1 py-1.5 text-sm font-medium transition-all rounded-md ${activeTab === tab
                                     ? 'bg-white text-gray-900 shadow-sm'
                                     : 'text-gray-500 hover:text-gray-700'
                                     }`}
@@ -95,10 +93,10 @@ export function ModelPreferencePanel({ isOpen, onClose, side = 'top' }: { isOpen
                     </div>
                 </div>
 
-                {/* Model List */}
-                <div className="max-h-[310px] overflow-y-auto pb-4 custom-scrollbar">
-
-                    <div className="px-2 space-y-1">
+                {/* Model List - Scrollable */}
+                <div className="p-2 flex-1 overflow-y-auto min-h-[0]">
+                    <p className="text-xs font-medium text-gray-400 px-3 py-2 uppercase tracking-wide">{activeTab}</p>
+                    <div className="flex flex-col gap-1">
                         {filteredModels.map((model) => {
                             const isSelected = selectedModel === model.id
                             const isGemini = model.id === 'gemini-2.5-flash-image'
@@ -111,44 +109,33 @@ export function ModelPreferencePanel({ isOpen, onClose, side = 'top' }: { isOpen
                                         if (!autoModelSelection) onClose()
                                     }}
                                     disabled={autoModelSelection}
-                                    className={`w-full flex items-start gap-3 p-3 rounded-xl transition-colors text-left group ${autoModelSelection
+                                    className={`w-full px-3 py-3 rounded-xl text-left hover:bg-gray-50 flex items-start gap-3 transition-colors group ${autoModelSelection
                                         ? 'opacity-50 cursor-not-allowed'
                                         : isSelected
                                             ? 'bg-gray-50'
-                                            : 'hover:bg-gray-50'
+                                            : ''
                                         }`}
                                 >
                                     {/* Custom Model Icon based on name/id */}
-                                    <div className="w-8 h-8 rounded-lg bg-gray-100 shrink-0 flex items-center justify-center">
-                                        {isGemini ? (
-                                            <svg className="w-5 h-5 text-gray-900" viewBox="0 0 24 24" fill="currentColor">
-                                                <path d="M12 2L14.5 9.5H22L16 14L18.5 21.5L12 17L5.5 21.5L8 14L2 9.5H9.5L12 2Z" />
-                                            </svg>
-                                        ) : (
-                                            <div className="flex flex-col gap-0.5">
-                                                <div className="w-3 h-0.5 bg-gray-900" />
-                                                <div className="w-3 h-0.5 bg-gray-900 opacity-60" />
-                                                <div className="w-3 h-0.5 bg-gray-900 opacity-30" />
-                                            </div>
-                                        )}
+                                    <div className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-xl">
+                                        {model.category === 'image' ? (model.id.includes('flux') ? '🎨' : model.id.includes('qwen') ? '🤖' : '✨') :
+                                            model.category === 'video' ? '🎬' : '📦'}
                                     </div>
 
-                                    <div className="flex-1 min-w-0 pt-0.5">
-                                        <div className="flex items-center gap-1.5 mb-0.5">
-                                            <span className="font-bold text-sm text-gray-900 truncate">{model.name}</span>
-                                            {isGemini && (
-                                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-500 text-[10px] font-bold whitespace-nowrap">默认模型</span>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-semibold text-gray-900 truncate pr-2">{model.name}</span>
+                                            {isSelected && !autoModelSelection && (
+                                                <div className="bg-black text-white rounded-full p-0.5">
+                                                    <Check className="w-3 h-3" strokeWidth={3} />
+                                                </div>
                                             )}
                                         </div>
-                                        <p className="text-xs text-gray-400 leading-snug line-clamp-2 mb-2">{model.description}</p>
-                                        <div className="flex items-center justify-between">
-                                            <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-gray-500 bg-gray-100 rounded leading-none shrink-0">{model.speed}</span>
-                                            {isSelected && !autoModelSelection && (
-                                                <div className="w-4 h-4 rounded bg-black flex items-center justify-center">
-                                                    <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={4}>
-                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                                                    </svg>
-                                                </div>
+                                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{model.description}</p>
+                                        <div className="flex items-center gap-2 mt-1.5">
+                                            <span className="text-[10px] font-medium bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded text-xs">{model.speed}</span>
+                                            {isGemini && (
+                                                <span className="text-[10px] font-medium bg-blue-50 text-blue-500 px-1.5 py-0.5 rounded">Default</span>
                                             )}
                                         </div>
                                     </div>

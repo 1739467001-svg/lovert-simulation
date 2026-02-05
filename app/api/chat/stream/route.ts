@@ -87,20 +87,6 @@ export async function POST(request: NextRequest) {
                 // Limit to 15 for context after filtering
                 previousMessages = previousMessages.slice(0, 15)
 
-                // Filter by sessionId if provided
-                let previousMessages = allProjectMessages
-                if (sessionId) {
-                    previousMessages = allProjectMessages.filter(msg => {
-                        try {
-                            const meta = JSON.parse(msg.metadata || '{}')
-                            return meta.sessionId === sessionId
-                        } catch (e) { return false }
-                    })
-                }
-
-                // Limit to 15 for context after filtering
-                previousMessages = previousMessages.slice(0, 15)
-
                 // Format history for context - include image generation details for context continuity
                 const chatHistory = previousMessages.reverse().map(msg => {
                     let content = msg.content || ''
