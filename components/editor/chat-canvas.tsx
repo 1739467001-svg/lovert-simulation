@@ -2742,7 +2742,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
 
 
             <EraseOverlay />
-            <GenerativeOverlay />
+            <EraseOverlay />
+            <GenerativeOverlay stageRef={stageRef} />
 
             {contextMenu && (
                 <ContextMenu

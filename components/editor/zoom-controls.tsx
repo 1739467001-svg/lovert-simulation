@@ -27,13 +27,13 @@ export function ZoomControls() {
 
         // Calculate bounding box of all layers
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        
+
         layers.forEach(layer => {
             const x = layer.x;
             const y = layer.y;
             const width = (layer.width || 0) * (layer.scaleX || 1);
             const height = (layer.height || 0) * (layer.scaleY || 1);
-            
+
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             maxX = Math.max(maxX, x + width);
@@ -70,7 +70,7 @@ export function ZoomControls() {
     const zoomPercentage = Math.round(zoom * 100);
 
     return (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-white rounded-xl shadow-lg border border-gray-200 p-2">
+        <div className="fixed bottom-6 right-6 z-[999] flex items-center gap-2 bg-white rounded-xl shadow-lg border border-gray-200 p-2">
             {/* Zoom Out */}
             <button
                 onClick={handleZoomOut}

@@ -6,11 +6,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Loader2, Check, X, Wand2, Type } from "lucide-react"
 
-export function GenerativeOverlay() {
+interface GenerativeOverlayProps {
+    stageRef?: React.RefObject<any>
+}
+
+export function GenerativeOverlay({ stageRef }: GenerativeOverlayProps) {
     const {
         layers,
         selectedIds,
-        stagePos,
+        // stagePos, // We still need this for initial render, but we'll override it
         zoom,
         isTextEditing,
         isGenerativeFilling,
@@ -20,11 +24,14 @@ export function GenerativeOverlay() {
         editText
     } = useCanvasStore()
 
+    const { stagePos } = useCanvasStore() // Keep original subscription for React renders
+
     const isActive = isTextEditing || isGenerativeFilling
     const mode = isTextEditing ? 'text' : 'generative'
 
     // Canvas Refs
     const overlayRef = useRef<HTMLDivElement>(null)
+    const containerRef = useRef<HTMLDivElement>(null)
 
     // State
     const [selection, setSelection] = useState<{ x: number, y: number, w: number, h: number } | null>(null)
@@ -35,16 +42,22 @@ export function GenerativeOverlay() {
     const [textBlocks, setTextBlocks] = useState<Array<{ text: string, box: number[] }>>([])
     const [isDetecting, setIsDetecting] = useState(false)
     const [editedTexts, setEditedTexts] = useState<Record<number, string>>({})
+    const [noTextFound, setNoTextFound] = useState(false)
 
     // Get selected layer image
     const selectedLayer = layers.find(l => selectedIds.includes(l.id))
 
-    // Reset selection when mode changes or layer changes
+    // Track if we have already scanned for this layer
+    const hasScanned = useRef(false)
+
+    // Reset selection and scan status when mode changes or layer changes
     useEffect(() => {
         setSelection(null)
         setPrompt("")
         setTextBlocks([]) // Clear previous blocks
         setEditedTexts({})
+        setNoTextFound(false)
+        hasScanned.current = false // Reset scan status
     }, [isTextEditing, isGenerativeFilling, selectedLayer?.id])
 
     // Populate editedTexts when blocks are detected
@@ -62,7 +75,13 @@ export function GenerativeOverlay() {
     useEffect(() => {
         const detect = async () => {
             if (isTextEditing && selectedLayer?.type === 'image' && selectedLayer.src) {
+                if (hasScanned.current || isDetecting) return
+                // Don't run OCR on generating layers
+                if (selectedLayer.genStatus === 'generating') return
+
+                hasScanned.current = true // Mark as scanned immediately
                 setIsDetecting(true)
+
                 try {
                     // Prepare image data
                     let imageUrl = selectedLayer.src
@@ -105,6 +124,13 @@ export function GenerativeOverlay() {
                     const data = await res.json()
                     if (data.success && data.blocks) {
                         setTextBlocks(data.blocks)
+                        if (data.blocks.length === 0) {
+                            setNoTextFound(true)
+                            // Auto close after 2s
+                            setTimeout(() => {
+                                handleClose()
+                            }, 2000)
+                        }
                     }
                 } catch (e) {
                     console.error("Text detection failed", e)
@@ -114,17 +140,58 @@ export function GenerativeOverlay() {
             }
         }
 
-        if (isTextEditing && textBlocks.length === 0 && !isDetecting) {
+        if (isTextEditing && textBlocks.length === 0 && !hasScanned.current) {
             detect()
         }
     }, [isTextEditing, selectedLayer, textBlocks.length, isDetecting])
 
+    // Sync Overlay with Stage (Pro-Level Jitter Fix)
+    useEffect(() => {
+        if (!stageRef?.current || !containerRef.current || !selectedLayer) return
+        const stage = stageRef.current
+
+        const syncPosition = () => {
+            if (!containerRef.current || !selectedLayer) return
+
+            // Get fresh stage data (Bypassing React State)
+            const stagePos = stage.position()
+            const scale = stage.scaleX()
+
+            // Calculate fresh screen coords
+            const freshX = (selectedLayer.x * scale) + stagePos.x
+            const freshY = (selectedLayer.y * scale) + stagePos.y
+            const freshW = (selectedLayer.width || 0) * (selectedLayer.scaleX || 1) * scale
+            const freshH = (selectedLayer.height || 0) * (selectedLayer.scaleY || 1) * scale
+
+            // Direct DOM update using transform (Hardware Accelerated)
+            containerRef.current.style.transform = `translate3d(${freshX}px, ${freshY}px, 0)`
+            containerRef.current.style.width = `${freshW}px`
+            containerRef.current.style.height = `${freshH}px`
+            // Override left/top to 0 so transform works predictably
+            containerRef.current.style.left = '0px'
+            containerRef.current.style.top = '0px'
+        }
+
+        // Listen to Stage Drag (Panning)
+        stage.on('dragmove wheel transform contentMouseMove', syncPosition)
+
+        // Listen to Node Drag (Moving Element) - Optional, needs node ref
+        // For now, stage sync covers the "moving canvas" complaint.
+
+        // Initial sync
+        syncPosition()
+
+        return () => {
+            stage.off('dragmove wheel transform contentMouseMove', syncPosition)
+        }
+    }, [stageRef, selectedLayer]) // Re-bind if layer changes
+
     if (!isActive || !selectedLayer || selectedLayer.type !== 'image') return null
 
-    // Screen positioning calculations
+    // Fallback react state values (for initial render)
     const scaleX = selectedLayer.scaleX ?? 1
     const scaleY = selectedLayer.scaleY ?? 1
-    const rotation = selectedLayer.rotation ?? 0
+    // const rotation = selectedLayer.rotation ?? 0 // Removed unused
 
     const screenX = (selectedLayer.x * zoom) + stagePos.x
     const screenY = (selectedLayer.y * zoom) + stagePos.y
@@ -223,26 +290,97 @@ export function GenerativeOverlay() {
         }
     }
 
+    const generateBatchMask = (changes: Array<{ block: any }>) => {
+        const layerWidth = selectedLayer.width || 0
+        const layerHeight = selectedLayer.height || 0
+
+        console.log('[GenerativeOverlay] Generating mask for layer:', {
+            id: selectedLayer.id,
+            width: layerWidth,
+            height: layerHeight,
+            numChanges: changes.length
+        })
+
+        if (!changes.length || !layerWidth || !layerHeight) {
+            console.warn('[GenerativeOverlay] Mask generation skipped: Missing data')
+            return null
+        }
+
+        const canvas = document.createElement('canvas')
+        canvas.width = layerWidth
+        canvas.height = layerHeight
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return null
+
+        // 1. Fill black (keep original)
+        ctx.fillStyle = 'black'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+        // 2. Draw white rectangles for each text block
+        // Coordinates from OCR are [y_min, x_min, y_max, x_max] normalized 0-1000
+        ctx.fillStyle = 'white'
+        let drawn = 0
+        changes.forEach(change => {
+            const box = change.block.box
+            if (box && box.length === 4) {
+                const [yMin, xMin, yMax, xMax] = box
+
+                // Scale normalized 0-1000 to pixel coordinates
+                const x = (xMin / 1000) * layerWidth
+                const y = (yMin / 1000) * layerHeight
+                const w = ((xMax - xMin) / 1000) * layerWidth
+                const h = ((yMax - yMin) / 1000) * layerHeight
+
+                // Add 4px padding for better inpainting context
+                const padding = 4
+                ctx.fillRect(x - padding, y - padding, w + padding * 2, h + padding * 2)
+                drawn++
+            }
+        })
+        console.log(`[GenerativeOverlay] Generated mask with ${drawn} rects`)
+
+        return canvas.toDataURL('image/png')
+    }
+
     const handleTextSubmit = async () => {
+        console.log('[GenerativeOverlay] handleTextSubmit triggered')
         setIsProcessing(true)
         try {
+            console.log('[GenerativeOverlay] Current textBlocks:', textBlocks)
+            console.log('[GenerativeOverlay] Current editedTexts:', editedTexts)
+
             // Find changed blocks
             const changes = textBlocks
                 .map((b, i) => ({ block: b, original: b.text, newText: editedTexts[i], index: i }))
                 .filter(c => c.newText !== undefined && c.newText !== c.original && c.newText.trim() !== "")
 
+            console.log('[GenerativeOverlay] Detected changes:', changes)
+
             if (changes.length === 0) {
+                console.log('[GenerativeOverlay] No changes detected, closing.')
                 handleClose()
                 return
             }
 
-            // Process each text change
-            for (const change of changes) {
-                console.log(`[EditText] Replacing "${change.original}" → "${change.newText}"`)
-                await editText(selectedLayer.id, change.original, change.newText)
-            }
+            // Generate mask BEFORE closing (to capture state)
+            const maskData = generateBatchMask(changes)
+            console.log('[GenerativeOverlay] Generated mask (length):', maskData?.length)
 
+            // Close UI immediately to show generation status
+            const layerId = selectedLayer.id
             handleClose()
+
+            // Batch process changes
+            const batchChanges = changes.map(change => ({
+                originalText: change.original,
+                newText: change.newText
+            }))
+
+            console.log(`[EditText] Submitting batch changes:`, batchChanges)
+
+            // Pass the array as the second argument (matching updated store signature)
+            // @ts-ignore - store signature updated but maybe not picked up by TS immediately
+            await editText(layerId, batchChanges, undefined, maskData)
         } catch (error) {
             console.error("Text edit failed", error)
         } finally {
@@ -256,22 +394,17 @@ export function GenerativeOverlay() {
         return (
             <>
                 {/* Top Header Bar - Centered above image */}
+                {/* Tracker Container for Toolbar */}
                 <div
-                    className="fixed z-[60] flex items-center gap-2 px-2 py-1.5 bg-white rounded-full shadow-lg border border-gray-100"
+                    className="fixed z-[60] select-none pointer-events-none"
                     style={{
-                        left: screenX + screenWidth / 2,
-                        top: screenY - 50,
-                        transform: 'translateX(-50%)',
+                        transform: `translate3d(${screenX}px, ${screenY}px, 0)`,
+                        left: 0,
+                        top: 0,
+                        width: screenWidth,
+                        height: screenHeight,
                     }}
                 >
-                    <span className="text-sm font-medium text-gray-700 px-3">编辑图片中的文字</span>
-                    <span className="px-2 py-0.5 text-xs font-medium text-gray-500 bg-gray-100 rounded-md">Esc</span>
-                    <button
-                        onClick={handleClose}
-                        className="px-3 py-1 text-sm font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-md transition-colors"
-                    >
-                        退出
-                    </button>
                 </div>
 
                 {/* Loading Pill - Centered on image when detecting */}
@@ -286,6 +419,21 @@ export function GenerativeOverlay() {
                     >
                         <Loader2 className="w-5 h-5 animate-spin" />
                         <span className="text-sm font-medium">提取文字...</span>
+                    </div>
+                )}
+
+                {/* No Text Found Pill */}
+                {noTextFound && (
+                    <div
+                        className="fixed z-[60] flex items-center gap-2 px-6 py-3 bg-red-500 text-white rounded-full shadow-xl animate-in fade-in zoom-in duration-300"
+                        style={{
+                            left: screenX + screenWidth / 2,
+                            top: screenY + screenHeight / 2,
+                            transform: 'translate(-50%, -50%)',
+                        }}
+                    >
+                        <X className="w-5 h-5" />
+                        <span className="text-sm font-medium">未检测到文字</span>
                     </div>
                 )}
 
@@ -355,11 +503,15 @@ export function GenerativeOverlay() {
             {/* ... (existing JSX for generative mode) */}
             {/* Interaction Layer positioned over image */}
             <div
-                ref={overlayRef}
+                ref={(el) => {
+                    if (overlayRef) overlayRef.current = el
+                    if (containerRef) containerRef.current = el
+                }}
                 className="fixed z-50 select-none"
                 style={{
-                    left: screenX,
-                    top: screenY,
+                    transform: `translate3d(${screenX}px, ${screenY}px, 0)`,
+                    left: 0,
+                    top: 0,
                     width: screenWidth,
                     height: screenHeight,
                 }}

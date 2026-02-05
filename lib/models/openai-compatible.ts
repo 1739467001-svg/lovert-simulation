@@ -496,6 +496,40 @@ export class OpenAICompatibleProvider implements ModelProvider {
         return this.editImage([imageUrl], `Upscale this image by ${scale}x, ensuring high details and clarity.`)
     }
 
+    /**
+     * Tries to repair malformed JSON strings common with LLMs
+     */
+    private repairJson(jsonStr: string): string {
+        let repaired = jsonStr.trim()
+
+        // 1. Fix unclosed arrays/objects at the end
+        // Simple heuristic: count braces/brackets
+        const openBraces = (repaired.match(/{/g) || []).length
+        const closeBraces = (repaired.match(/}/g) || []).length
+        const openBrackets = (repaired.match(/\[/g) || []).length
+        const closeBrackets = (repaired.match(/\]/g) || []).length
+
+        if (openBraces > closeBraces) {
+            repaired += '}'.repeat(openBraces - closeBraces)
+        }
+        if (openBrackets > closeBrackets) {
+            repaired += ']'.repeat(openBrackets - closeBrackets)
+        }
+
+        // 2. Fix nested box arrays [[...]] -> [...]
+        // This is a regex replacement for the specific case where box is [[1,2,3,4]]
+        // Look for: "box":\s*\[\s*\[([^\]]+)\]\s*\]
+        repaired = repaired.replace(/"box"\s*:\s*\[\s*\[\s*([0-9,\s]+)\s*\]\s*\]/g, '"box": [$1]')
+
+        // 3. Fix missing closing ] for box if it was truncated inside a number
+        // Not easy to do safely with regex, relying on bracket counting above for now
+
+        // 4. Fix trailing commas before closing braces/brackets
+        repaired = repaired.replace(/,\s*([\]}])/g, '$1')
+
+        return repaired
+    }
+
     async detectText(imageUrl: string): Promise<Array<{ text: string, box: number[] }>> {
         if (!this.apiKey) throw new Error('API key not configured')
 
@@ -508,7 +542,8 @@ IMPORTANT: Return ONLY valid JSON in this exact format:
 {"blocks": [{"text": "detected text", "box": [y_min, x_min, y_max, x_max]}]}
 
 Rules:
-- Each "box" MUST have exactly 4 numbers: [y_min, x_min, y_max, x_max]
+- Each "box" MUST be a flat array of exactly 4 numbers: [y_min, x_min, y_max, x_max]
+- DO NOT use nested arrays for box like [[y,x,y,x]]. It must be single level [y,x,y,x].
 - Coordinates are normalized 0-1000 (top-left is 0,0; bottom-right is 1000,1000)
 - Do NOT add trailing commas
 - Return raw JSON only, no markdown formatting
@@ -540,7 +575,7 @@ Example output:
                             ]
                         }
                     ],
-                    max_tokens: 1024,
+                    max_tokens: 2048, // Increased tokens to avoid truncation
                     temperature: 0.1
                 })
             })
@@ -564,47 +599,79 @@ Example output:
                 jsonStr = jsonStr.substring(firstBrace, lastBrace + 1)
             }
 
-            // Fix trailing commas (common LLM issue)
-            jsonStr = jsonStr.replace(/,(\s*[\]}])/g, '$1')
+            // Attempt to repair JSON before parsing
+            jsonStr = this.repairJson(jsonStr)
 
+            let blocks: any[] = []
             try {
                 const parsed = JSON.parse(jsonStr)
-                const blocks = parsed.blocks || []
+                blocks = parsed.blocks || []
+            } catch (e: any) {
+                console.warn(`[${this.name}] JSON.parse failed, attempting regex extraction. Error: ${e.message}`)
+                console.warn(`[${this.name}] Malformed JSON:`, jsonStr)
 
-                // Validate and transform blocks - handle 5-element Qwen format
-                return blocks.map((block: any) => {
-                    if (!block.text || typeof block.text !== 'string') return null
-                    if (!block.box || !Array.isArray(block.box)) return null
+                // Fallback: Regex extraction for robust parsing of malformed LLM output
+                // Matches patterns like: { "text": "...", "box": [...] }
+                // Handles potentially broken closing brackets
+                const blockRegex = /"text"\s*:\s*"((?:[^"\\]|\\.)*)"[\s\S]*?"box"\s*:\s*(\[[\s\S]*?\])/g
+                let match
 
-                    let box = block.box
+                while ((match = blockRegex.exec(jsonStr)) !== null) {
+                    try {
+                        const text = match[1]
+                        // Try to parse the box array. If it's malformed like [ [1,2,3] }, clean it
+                        let boxStr = match[2]
 
-                    // Qwen-VL-OCR returns 5-element boxes: often [y_min, x_min, y_max, x_max, angle]
-                    // We just take the first 4 and ignore the angle
-                    if (box.length === 5) {
-                        console.log(`[${this.name}] Converting 5-element box for "${block.text}":`, box)
-                        box = box.slice(0, 4) // Take first 4 elements
-                    } else if (box.length < 4) {
-                        console.warn(`[${this.name}] Skipping block "${block.text}" - box too short: ${box.length}`)
-                        return null
-                    } else if (box.length > 5) {
-                        // Might be polygon points, take min/max
-                        console.warn(`[${this.name}] Block "${block.text}" has ${box.length} elements, truncating to 4`)
-                        box = box.slice(0, 4)
+                        // Heuristic: keep only numbers, commas, and brackets
+                        // boxStr might be like "[ [1,2,3,4] }"
+
+                        // Extract just numbers
+                        const numbers = boxStr.match(/-?\d+(\.\d+)?/g)?.map(Number)
+
+                        if (numbers && numbers.length >= 4) {
+                            // Take first 4 numbers as box
+                            blocks.push({
+                                text: text,
+                                box: numbers.slice(0, 4)
+                            })
+                        }
+                    } catch (err) {
+                        // Ignore individual block parse errors
+                        console.warn('Failed to extract block from match', match[0])
                     }
-
-                    // Validate all are numbers
-                    if (!box.every((n: any) => typeof n === 'number')) {
-                        console.warn(`[${this.name}] Skipping block "${block.text}" - box contains non-numbers`)
-                        return null
-                    }
-
-                    return { text: block.text, box }
-                }).filter(Boolean)
-            } catch (e) {
-                console.error(`[${this.name}] Failed to parse OCR JSON. Raw content:`, content)
-                console.error(`[${this.name}] Cleaned JSON:`, jsonStr)
-                return [] // Fail gracefully instead of throwing
+                }
             }
+
+            // Validate and transform blocks
+            return blocks.map((block: any) => {
+                if (!block.text || typeof block.text !== 'string') return null
+
+                // If regex path was used, box is already [y,x,y,x] numbers
+                // If JSON path was used, need validation
+
+                let box: any[] = block.box
+                if (!box) return null
+
+                // Fix nested arrays: if [[y,x,y,x]]
+                if (Array.isArray(box) && box.length === 1 && Array.isArray(box[0])) {
+                    box = box[0]
+                }
+
+                // If we have a flat array from regex or json
+                if (!Array.isArray(box) && !Array.isArray(block.box)) return null
+                // Note: regex extraction above ensures block.box is number[]
+
+                // Re-validate final, primarily for the JSON.parse path
+                if (box.length >= 5) {
+                    box = box.slice(0, 4)
+                } else if (box.length < 4) {
+                    return null
+                }
+
+                if (!box.every((n: any) => typeof n === 'number')) return null
+
+                return { text: block.text, box }
+            }).filter(Boolean) as Array<{ text: string, box: number[] }>
 
         } catch (error: any) {
             console.error(`[${this.name}] OCR Failed:`, error)

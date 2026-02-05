@@ -35,6 +35,8 @@ import {
 // import { ModeToggles } from "@/components/agent/mode-toggles"
 import { useAgentStore } from "@/lib/store/agent-store"
 import { Tooltip } from "@/components/ui/tooltip"
+import { useI18n } from "@/lib/i18n/context"
+import { LanguageSelector } from "@/components/ui/language-selector"
 
 // Model options
 const MODELS = {
@@ -60,27 +62,22 @@ const MODELS = {
     ]
 }
 
-// Category chips with icon components
-const CATEGORIES = [
-    { id: 'gemini-2.5-flash-image', label: 'Nano Banana Pro', icon: Banana },
-    { id: 'design', label: '设计', icon: Palette },
-    { id: 'branding', label: '品牌', icon: Star },
-    { id: 'illustration', label: '插画', icon: Paintbrush },
-    { id: 'ecommerce', label: '电商', icon: ShoppingBag },
-    { id: 'video', label: '视频', icon: Video },
+// Category chips with icon components - will be translated dynamically
+const CATEGORY_CONFIGS = [
+    { id: 'gemini-2.5-flash-image', key: 'nanoBanana' as const, icon: Banana },
+    { id: 'design', key: 'design' as const, icon: Palette },
+    { id: 'branding', key: 'branding' as const, icon: Star },
+    { id: 'illustration', key: 'illustration' as const, icon: Paintbrush },
+    { id: 'ecommerce', key: 'ecommerce' as const, icon: ShoppingBag },
+    { id: 'video', key: 'video' as const, icon: Video },
 ]
 
-// Placeholder texts for typewriter effect
-const PLACEHOLDER_TEXTS = [
-    "让 Lovart 设计一张美丽的婚礼海报",
-    "让 Lovart 创建一个温馨的咖啡厅风格菜单",
-    "让 Lovart 制作一张高转化的电商产品图",
-    "让 Lovart 打造引人注目的社交媒体视觉",
-]
+// Placeholder texts for typewriter effect - will be set dynamically based on locale
 
 
 
 export default function HomePage() {
+    const { t, locale } = useI18n()
     const [prompt, setPrompt] = useState("")
     const [selectedCategory, setSelectedCategory] = useState('gemini-2.5-flash-image')
     const [showModelPicker, setShowModelPicker] = useState(false)
@@ -96,6 +93,9 @@ export default function HomePage() {
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(false)
     const [recentProjects, setRecentProjects] = useState<any[]>([])
+    
+    // Get placeholder text based on locale
+    const PLACEHOLDER_TEXTS = [t('home.placeholder')]
 
     // Typewriter effect for placeholder
     useEffect(() => {
@@ -215,10 +215,10 @@ export default function HomePage() {
                         {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-5 h-5" />}
                     </button>
 
-                    <SidebarIcon icon={Home} label="Home" active />
-                    <SidebarIcon icon={Folder} label="Projects" onClick={() => router.push('/projects')} />
-                    <SidebarIcon icon={User} label="Profile" />
-                    <SidebarIcon icon={Info} label="Info" />
+                    <SidebarIcon icon={Home} label={t('sidebar.home')} active />
+                    <SidebarIcon icon={Folder} label={t('sidebar.projects')} onClick={() => router.push('/projects')} />
+                    <SidebarIcon icon={User} label={t('sidebar.profile')} />
+                    <SidebarIcon icon={Info} label={t('sidebar.info')} />
                 </div>
             </aside>
 
@@ -227,21 +227,25 @@ export default function HomePage() {
                 {/* Top Header */}
                 <header className="h-16 border-b border-gray-100 flex items-center justify-between px-6">
                     <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 bg-black rounded-lg flex items-center justify-center">
-                            <span className="text-[#ccff00] font-bold text-sm">L</span>
+                        <div className="w-8 h-8 rounded-lg overflow-hidden">
+                            <img 
+                                src="/loadingLottie-v2.gif" 
+                                alt="Lovart" 
+                                className="w-full h-full object-cover"
+                            />
                         </div>
                         <span className="font-semibold text-gray-900 text-base">Lovart</span>
                     </div>
 
                     <div className="flex items-center gap-3">
-                        <button className="text-sm text-gray-600 hover:text-gray-800 flex items-center gap-1">
-                            简体中文 <ChevronDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button className="w-8 h-8 text-gray-400 hover:text-gray-600 flex items-center justify-center">
-                            <Bell className="w-5 h-5" />
-                        </button>
+                        <LanguageSelector />
+                        <Tooltip content={t('header.notifications')} side="bottom">
+                            <button className="w-8 h-8 text-gray-400 hover:text-gray-600 flex items-center justify-center">
+                                <Bell className="w-5 h-5" />
+                            </button>
+                        </Tooltip>
                         <button className="bg-black text-white text-sm font-medium px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 hover:bg-gray-800 transition-colors">
-                            升级 <span className="flex items-center gap-0.5"><Zap className="w-3.5 h-3.5 fill-current" /> 0</span>
+                            {t('header.upgrade')} <span className="flex items-center gap-0.5"><Zap className="w-3.5 h-3.5 fill-current" /> 0</span>
                         </button>
                         <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white font-medium text-sm">
                             du
@@ -259,12 +263,16 @@ export default function HomePage() {
                     >
                         {/* Logo + Title */}
                         <div className="flex items-center justify-center gap-3 mb-3">
-                            <div className="w-10 h-10 bg-black rounded-xl flex items-center justify-center">
-                                <span className="text-[#ccff00] font-bold text-lg">L</span>
+                            <div className="w-10 h-10 rounded-xl overflow-hidden">
+                                <img 
+                                    src="/loadingLottie-v2.gif" 
+                                    alt="Lovart" 
+                                    className="w-full h-full object-cover"
+                                />
                             </div>
-                            <h1 className="text-3xl font-bold text-gray-900">Lovart 让设计更简单</h1>
+                            <h1 className="text-3xl font-bold text-gray-900">{t('home.title')}</h1>
                         </div>
-                        <p className="text-gray-400 mb-8">懂你的设计代理，帮你搞定一切</p>
+                        <p className="text-gray-400 mb-8">{t('home.subtitle')}</p>
 
                         {/* Prompt Input Card - REDESIGNED */}
                         <div className="bg-[#F7F7F7] border-[0.5px] border-[#C4C4C4] rounded-[16px] shadow-[0px_4px_16px_0px_rgba(0,0,0,0.1)] w-full max-w-[730px] mx-auto relative flex flex-col min-h-[121px]">
@@ -283,7 +291,7 @@ export default function HomePage() {
                                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
                                     {/* Left side */}
                                     <div className="flex items-center gap-2 pointer-events-auto">
-                                        <Tooltip content="添加图片" side="top">
+                                        <Tooltip content={t('tooltip.addImage')} side="top">
                                             <label className="w-8 h-8 rounded-full border-[0.5px] border-[#C4C4C4] flex items-center justify-center transition-colors hover:bg-black/5 cursor-pointer text-[#363636]">
                                                 <Paperclip className="w-4 h-4" />
                                                 <input
@@ -324,12 +332,12 @@ export default function HomePage() {
 
                                     {/* Right side - Action icons */}
                                     <div className="flex items-center gap-1 pointer-events-auto">
-                                        <Tooltip content="灵感" side="top">
+                                        <Tooltip content={t('tooltip.inspiration')} side="top">
                                             <button className="w-7 h-8 rounded-md flex items-center justify-center text-[#363636] hover:bg-[#0C0C0D0A] transition-colors">
                                                 <Lightbulb className="w-5 h-5" />
                                             </button>
                                         </Tooltip>
-                                        <Tooltip content="极速模式" side="top">
+                                        <Tooltip content={t('tooltip.speedMode')} side="top">
                                             <button
                                                 onClick={toggleFastMode}
                                                 className={`w-7 h-8 rounded-md flex items-center justify-center transition-colors ${fastMode ? 'text-[#147DFF] bg-[#3D9BFF1A]' : 'text-[#363636] hover:bg-[#0C0C0D0A]'}`}
@@ -337,7 +345,7 @@ export default function HomePage() {
                                                 <Bolt className="w-5 h-5" />
                                             </button>
                                         </Tooltip>
-                                        <Tooltip content="联网搜索" side="top">
+                                        <Tooltip content={t('tooltip.webSearch')} side="top">
                                             <button
                                                 onClick={toggleNetworkMode}
                                                 className={`w-7 h-8 rounded-md flex items-center justify-center transition-colors ${networkMode ? 'text-[#147DFF] bg-[#3D9BFF1A]' : 'text-[#363636] hover:bg-[#0C0C0D0A]'}`}
@@ -345,7 +353,7 @@ export default function HomePage() {
                                                 <Globe className="w-5 h-5" />
                                             </button>
                                         </Tooltip>
-                                        <Tooltip content="模型选择" side="top">
+                                        <Tooltip content={t('tooltip.modelSelection')} side="top">
                                             <button
                                                 onClick={() => setShowModelPicker(!showModelPicker)}
                                                 className="w-7 h-8 rounded-md flex items-center justify-center transition-colors mx-1 w-8 h-8 rounded-full border-[0.5px] bg-[#3D9BFF1A] border-[#147DFF] text-[#147DFF]"
@@ -385,9 +393,9 @@ export default function HomePage() {
                                         >
                                             {/* Header - Fixed */}
                                             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 flex-shrink-0">
-                                                <span className="font-semibold text-gray-900 text-base">Models</span>
+                                                <span className="font-semibold text-gray-900 text-base">{t('tooltip.modelSelection')}</span>
                                                 <div className="flex items-center gap-2">
-                                                    <span className="text-sm text-gray-500 font-medium">Auto</span>
+                                                    <span className="text-sm text-gray-500 font-medium">{t('model.auto')}</span>
                                                     <button
                                                         onClick={() => setAutoMode(!autoMode)}
                                                         className={`w-9 h-5 rounded-full transition-colors relative ${autoMode ? 'bg-gray-900' : 'bg-gray-200'}`}
@@ -409,7 +417,7 @@ export default function HomePage() {
                                                                 : 'text-gray-500 hover:text-gray-700'
                                                                 }`}
                                                         >
-                                                            {tab}
+                                                            {t(`modelTab.${tab.toLowerCase()}` as any)}
                                                         </button>
                                                     ))}
                                                 </div>
@@ -455,8 +463,9 @@ export default function HomePage() {
 
                         {/* Category Chips */}
                         <div className="flex items-center justify-center gap-2 mt-5">
-                            {CATEGORIES.map((cat) => {
+                            {CATEGORY_CONFIGS.map((cat) => {
                                 const IconComponent = cat.icon
+                                const label = cat.key === 'nanoBanana' ? 'Nano Banana Pro' : t(`category.${cat.key}` as any)
                                 return (
                                     <button
                                         key={cat.id}
@@ -468,7 +477,7 @@ export default function HomePage() {
                                             }`}
                                     >
                                         <IconComponent className="w-3.5 h-3.5" />
-                                        <span>{cat.label}</span>
+                                        <span>{label}</span>
                                     </button>
                                 )
                             })}
@@ -479,12 +488,12 @@ export default function HomePage() {
                 {/* Recent Projects Section */}
                 <section className="px-8 pb-8">
                     <div className="flex items-center justify-between mb-4">
-                        <h2 className="text-xl font-bold text-gray-900">最近项目</h2>
+                        <h2 className="text-xl font-bold text-gray-900">{t('home.recentProjects')}</h2>
                         <button 
                             onClick={() => router.push('/projects')}
                             className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 transition-colors"
                         >
-                            查看全部 <ChevronRight className="w-4 h-4" />
+                            {t('home.viewAll')} <ChevronRight className="w-4 h-4" />
                         </button>
                     </div>
                     <div className="grid grid-cols-5 gap-4">
@@ -496,7 +505,7 @@ export default function HomePage() {
                             <div className="w-10 h-10 bg-white border border-gray-200 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform">
                                 <Plus className="w-5 h-5 text-gray-600" />
                             </div>
-                            <span className="text-xs font-medium text-gray-900">新建项目</span>
+                            <span className="text-xs font-medium text-gray-900">{t('home.newProject')}</span>
                         </div>
 
                         {/* Project List */}
@@ -530,14 +539,14 @@ export default function HomePage() {
                                         <div className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-300">
                                             <div className="text-center">
                                                 <Box className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                                                <p className="text-xs">暂无图片</p>
+                                                <p className="text-xs">{t('home.noImages')}</p>
                                             </div>
                                         </div>
                                     )}
                                 </div>
                                 <h3 className="font-medium text-gray-900 text-xs truncate mt-2">{project.title}</h3>
                                 <p className="text-[10px] text-gray-400 mt-0.5">
-                                    更新于 {new Date(project.updatedAt).toLocaleDateString('zh-CN')}
+                                    {t('common.updatedAt')} {new Date(project.updatedAt).toLocaleDateString(locale === 'zh-CN' ? 'zh-CN' : locale === 'zh-TW' ? 'zh-TW' : locale)}
                                 </p>
                             </Link>
                         ))}
@@ -547,20 +556,30 @@ export default function HomePage() {
                 {/* Inspiration Section */}
                 <section className="px-8 pb-12">
                     <div className="flex items-center justify-between mb-4">
-                        <h2 className="text-xl font-bold text-gray-900">灵感发现</h2>
+                        <h2 className="text-xl font-bold text-gray-900">{t('home.inspiration')}</h2>
                     </div>
 
                     {/* Category Tabs */}
                     <div className="flex items-center gap-3 mb-6 overflow-x-auto pb-2">
-                        {['全部', '品牌设计', '海报与广告', '插画', 'UI设计', '角色设计', '影片与分镜', '产品设计', '建筑设计'].map((category, index) => (
+                        {[
+                            'inspiration.all',
+                            'inspiration.brandDesign',
+                            'inspiration.poster',
+                            'inspiration.illustration',
+                            'inspiration.uiDesign',
+                            'inspiration.character',
+                            'inspiration.film',
+                            'inspiration.product',
+                            'inspiration.architecture'
+                        ].map((key, index) => (
                             <button
-                                key={category}
+                                key={key}
                                 className={`px-4 py-2 rounded-lg text-sm whitespace-nowrap transition-colors ${index === 0
                                     ? 'bg-gray-900 text-white font-medium'
                                     : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
                                     }`}
                             >
-                                {category}
+                                {t(key as any)}
                             </button>
                         ))}
                     </div>

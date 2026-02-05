@@ -3,6 +3,15 @@ import { prisma } from '@/lib/prisma'
 import { AGENT_PERSONAS } from '@/lib/agent/personas-v3'
 import { detectSkill, generateSkillPrompt, LOVART_SKILLS } from '@/lib/skills/skill-definitions'
 import { VolcengineProvider } from '@/lib/models/volcengine'
+import { 
+  buildLanguageInstruction, 
+  buildIntentAnalysisPrompt,
+  buildImageAnalysisPrompt,
+  buildDesignPlanPrompt,
+  buildImageSummaryPrompt,
+  getUserLanguageName
+} from '@/lib/ai/prompts/helpers'
+import { Locale } from '@/lib/i18n/config'
 
 /**
  * Streaming Chat API with SSE (Server-Sent Events)
@@ -31,7 +40,7 @@ export async function POST(request: NextRequest) {
             }
 
             try {
-                const { message, projectId, modelId, thinkingMode, images, networkMode, autoModelSelection, sessionId } = await request.json()
+                const { message, projectId, modelId, thinkingMode, images, networkMode, autoModelSelection, sessionId, locale } = await request.json()
 
                 // Allow empty message if images are provided
                 if ((!message && (!images || images.length === 0)) || !projectId) {
@@ -39,6 +48,10 @@ export async function POST(request: NextRequest) {
                     controller.close()
                     return
                 }
+
+                // 🔥 使用国际化的语言指令
+                const userLanguage = getUserLanguageName(locale as Locale)
+                const languageInstruction = buildLanguageInstruction(locale as Locale, true)
 
                 const apiKey = process.env.ALIBABA_CLOUD_ACCESS_KEY_ID
                 if (!apiKey) {
@@ -193,27 +206,7 @@ export async function POST(request: NextRequest) {
                 if (shouldUseVision && imagesToAnalyze.length > 0) {
                     try {
                         const cocoPersona = AGENT_PERSONAS.coco
-                        const entryPrompt = `${cocoPersona.systemPrompt}
-
-                        IMPORTANT: Analyze the user's request (and the uploaded/reference images) and classify it into one of three types:
-                        1. "general_chat": The user is asking a question, greeting, chatting, OR asking a FOLLOW-UP question about the previous conversation (e.g., "Who are you?", "What did I just ask?", "Explain these images").
-                        2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster like this", "Improve this logo").
-                        3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
-
-                        🔥 CRITICAL: If the previous assistant message asked a clarification question (like "您是希望我...吗?", "需要我生成...吗?"), and the user's current response is a CONFIRMATION (e.g., "是的", "对", "好的", "是", "好", "确定", "可以", "生成吧", "yes", "ok", "sure"), you MUST classify as "design_generation" and extract the design intent from the PREVIOUS messages and the reference images.
-
-                        JSON Output Format:
-                        {
-                        "type": "general_chat" | "needs_clarification" | "design_generation",
-                        "reply": "Your answer to the user (for general_chat)",
-                        "agent": "lumen|cameron|vireo|poster|ipman" (for design tasks),
-                        "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
-                        "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
-                        "understanding": "Detailed understanding - for confirmations, extract the full intent from previous context and images",
-                        "clarificationQuestions": ["Question 1", "Question 2"], // Only for needs_clarification
-                        "imageCount": number, (if user specifies how many images to generate, extract the count, max 10)
-                        "sequentialPrompts": ["Prompt 1", "Prompt 2"...] // 🔥 IF user implies a range (e.g. "1-3" -> "1","2","3") or sequence ("A,B,C"), EXPAND the range into individual items. Do NOT generate "-" unless asked.
-                        }`
+                        const entryPrompt = buildIntentAnalysisPrompt(locale as Locale)
 
                         const structuralMessages: any[] = []
                         chatHistory.forEach(h => { structuralMessages.push({ role: h.role, content: h.content }) })
@@ -266,36 +259,12 @@ export async function POST(request: NextRequest) {
                 } else {
                     try {
                         const cocoPersona = AGENT_PERSONAS.coco
+                        const intentPrompt = buildIntentAnalysisPrompt(locale as Locale)
+                        
                         const messages = [
                             {
                                 role: 'system',
-                                content: `${cocoPersona.systemPrompt}
-
-IMPORTANT: Analyze the user's request and classify it into one of three types:
-1. "general_chat": The user is asking a question, greeting, chatting, OR asking a FOLLOW-UP question about the previous conversation (e.g., "Who are you?", "What did I just ask?", "Explain your previous answer").
-2. "needs_clarification": The user wants a design but the request is VAGUE or incomplete (e.g., "Make a poster", "Design a logo").
-3. "design_generation": The user has provided a SPECIFIC design request that can be acted upon immediately.
-
-🔥 CRITICAL: If the previous assistant message asked a clarification question (like "您是希望我...吗?", "需要我生成...吗?"), and the user's current response is a CONFIRMATION (e.g., "是的", "对", "好的", "是", "好", "确定", "可以", "生成吧", "yes", "ok", "sure", "generate"), you MUST classify as "design_generation" and extract the design intent from the PREVIOUS messages.
-
-Example: If assistant asked "您是希望我根据已有风格生成数字3的同系列设计吗?" and user says "是的", you should:
-- type: "design_generation"
-- understanding: Extract from previous context (e.g., "生成数字3的玻璃材质设计")
-- agent: appropriate agent based on previous context
-
-JSON Output Format:
-{
-    "type": "general_chat" | "needs_clarification" | "design_generation",
-    "reply": "Your answer to the user (for general_chat)",
-    "agent": "lumen|cameron|vireo|poster|ipman"(for design tasks),
-    "category": "The SPECIFIC physical product or medium (e.g., 'T-shirt', 'Poster', 'Logo', 'Book Cover', 'Packaging'). DO NOT generalize.",
-    "isPhysicalMockup": boolean (true if the design should be presented on a physical product mockup),
-    "understanding": "summary of request - for confirmations, extract the full intent from previous context",
-    "clarificationQuestions": ["Question 1", "Question 2"], // Only for needs_clarification
-    "imageCount": number, (if user specifies how many images to generate, extract the count, max 10)
-    "sequentialPrompts": ["Prompt 1", "Prompt 2"...] // 🔥 IF user implies a range (e.g. "1-3" -> "1","2","3") or sequence ("A,B,C"), EXPAND the range into individual items. Do NOT generate "-" unless asked.
-}
-`
+                                content: intentPrompt
                             }
                         ]
 
@@ -652,45 +621,14 @@ JSON Output Format:
                                 })
                             }
 
-                            // 根据是否使用 Skill 调整分析提示
-                            const analysisPrompt = skillUsed && detectedSkill
-                                ? `我正在使用【${detectedSkill.name}】技能。用户需求："${effectiveMessage}"
-
-请详细分析这${images.length}张图片，并按以下格式输出：
-
-【图片分析】
-产品特征: [详细描述产品的外观、材质、风格等]
-颜色: [主要颜色和配色方案]
-材质: [材质特点]
-
-【${detectedSkill.category}方案建议】
-根据【${detectedSkill.name}】的专业要求，我建议：
-1. [建议1]
-2. [建议2]
-3. [建议3]
-
-【需要确认的信息】
-为了创建最佳的${detectedSkill.category}，请告诉我：
-1. [问题1]
-2. [问题2]
-3. [问题3]`
-                                : `请详细分析这${images.length}张图片的设计风格、色彩、构图、元素等特点。用户需求："${effectiveMessage}"
-
-请按以下格式输出：
-
-【图片分析】
-[描述图片的整体风格和主题]
-
-【设计特点】
-1. [特点1]
-2. [特点2]
-3. [特点3]
-
-【色彩分析】
-[主色调、配色方案]
-
-【设计元素】
-[关键元素及其作用]`
+                            // 使用国际化的图片分析提示词
+                            const analysisPrompt = buildImageAnalysisPrompt(
+                                locale as Locale,
+                                images.length,
+                                effectiveMessage,
+                                skillUsed && detectedSkill ? detectedSkill.name : undefined,
+                                skillUsed && detectedSkill ? detectedSkill.category : undefined
+                            )
 
                             visionContent.push({
                                 type: 'text',
@@ -779,6 +717,16 @@ JSON Output Format:
 
                     try {
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
+                        
+                        // 使用国际化的设计计划提示词
+                        const planPrompt = buildDesignPlanPrompt(
+                            locale as Locale,
+                            effectiveMessage,
+                            hasImages,
+                            skillUsed && detectedSkill ? detectedSkill.name : undefined,
+                            skillUsed && detectedSkill ? detectedSkill.category : undefined
+                        )
+                        
                         const planResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
                             method: 'POST',
                             headers: {
@@ -791,9 +739,7 @@ JSON Output Format:
                                     messages: [
                                         {
                                             role: 'system',
-                                            content: skillUsed && detectedSkill
-                                                ? `你是一位专业的${detectedSkill.category}设计师。${detectedSkill.analysisPrompt}。用1-2句话说明你将要生成什么样的设计。`
-                                                : '你是一位专业的设计师，需要分析用户需求并给出设计计划。用1-2句话说明你将要生成什么样的设计。'
+                                            content: planPrompt
                                         },
                                         {
                                             role: 'user',
@@ -1316,8 +1262,8 @@ JSON Output Format:
                                     body: JSON.stringify({
                                         model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
                                         messages: [
-                                            { role: 'system', content: '你是专业设计师，请简要分析生成的设计图。' },
-                                            { role: 'user', content: [{ type: 'text', text: '请分析这张设计图，100字以内。' }, { type: 'image_url', image_url: { url: allImageUrls[0] } }] }
+                                            { role: 'system', content: `${languageInstruction}\n\n你是专业设计师，请简要分析生成的设计图（使用 ${userLanguage}）。` },
+                                            { role: 'user', content: [{ type: 'text', text: `请分析这张设计图，100字以内（使用 ${userLanguage}）。` }, { type: 'image_url', image_url: { url: allImageUrls[0] } }] }
                                         ],
                                         max_tokens: 300
                                     })
@@ -1460,7 +1406,7 @@ JSON Output Format:
                             model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
                             input: {
                                 messages: [
-                                    { role: 'system', content: `${persona.systemPrompt}\n\n请针对用户需求制定一个详细的设计策略。说明你将如何构思、运用哪些元素、色彩和布局。用2-3句话总结。` },
+                                    { role: 'system', content: `${persona.systemPrompt}\n\n${languageInstruction}\n\n请针对用户需求制定一个详细的设计策略。说明你将如何构思、运用哪些元素、色彩和布局。用2-3句话总结（使用 ${userLanguage}）。` },
                                     { role: 'user', content: `用户需求: ${effectiveMessage}${hasImages ? '（参考了上传图片）' : ''}` }
                                 ]
                             },
@@ -1736,6 +1682,10 @@ JSON Output Format:
                 if (imageUrl && hasImages) {
                     try {
                         const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
+                        
+                        // 使用国际化的图片总结提示词
+                        const summarySystemPrompt = buildImageSummaryPrompt(locale as Locale, analysis.category)
+                        
                         const summaryResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
                             method: 'POST',
                             headers: {
@@ -1746,6 +1696,10 @@ JSON Output Format:
                                 model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
                                 messages: [
                                     {
+                                        role: 'system',
+                                        content: summarySystemPrompt
+                                    },
+                                    {
                                         role: 'user',
                                         content: [
                                             {
@@ -1754,7 +1708,7 @@ JSON Output Format:
                                             },
                                             {
                                                 type: 'text',
-                                                text: `请用1-2句话总结这张${analysis.category}的设计特点和风格。格式：完成！我已经为您设计了一张...的${analysis.category}。这张${analysis.category}具有以下特点：...`
+                                                text: `请用1-2句话总结这张${analysis.category}的设计特点和风格（使用 ${userLanguage}）。格式：完成！我已经为您设计了一张...的${analysis.category}。这张${analysis.category}具有以下特点：...`
                                             }
                                         ]
                                     }

@@ -11,8 +11,8 @@ import { LayerPanel } from "@/components/editor/layer-panel"
 import { useParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
-
 import { useAgentStore } from "@/lib/store/agent-store"
+import { useI18n } from "@/lib/i18n"
 
 // HMR-safe tracking: Use window object to persist initialization state across HMR
 declare global {
@@ -22,6 +22,7 @@ declare global {
 }
 
 export default function CanvasPage() {
+    const { t } = useI18n()
     const params = useParams()
     const projectId = params?.projectId as string
 
@@ -124,7 +125,7 @@ export default function CanvasPage() {
                     className={`fixed left-6 bottom-6 w-12 h-12 rounded-xl shadow-[0_2px_12px_rgba(0,0,0,0.08)] flex items-center justify-center transition-all z-50 group hover:scale-105
                         ${isLayerPanelOpen ? 'bg-black text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}
                     `}
-                    title="图层"
+                    title={t('canvas.layers')}
                 >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
@@ -134,7 +135,7 @@ export default function CanvasPage() {
                     
                     {/* Tooltip */}
                     <span className="absolute left-full ml-3 bg-black text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none shadow-xl">
-                        图层面板
+                        {t('canvas.layerPanel')}
                     </span>
                 </button>
             </div>

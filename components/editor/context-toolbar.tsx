@@ -86,7 +86,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
     const [isAIEditDialogOpen, setIsAIEditDialogOpen] = useState(false)
     const [isUpscaleDialogOpen, setIsUpscaleDialogOpen] = useState(false)
     const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
-    const { selectedIds, removeBackground, mockupTargetId, mockupState, layers } = useCanvasStore()
+    const { selectedIds, removeBackground, mockupTargetId, mockupState, layers, isTextEditing } = useCanvasStore()
 
     if (selectedIds.length === 0) return null
 
@@ -137,7 +137,7 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
             {/* Main Toolbar */}
             {!isUpscaleDialogOpen && (
                 <div
-                    className="absolute bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.12)] border border-gray-100/50 px-1.5 py-1.5 flex items-center gap-0 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200"
+                    className="absolute bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.12)] border border-gray-100/50 px-1.5 py-1.5 flex items-center gap-0 z-[100] animate-in fade-in slide-in-from-bottom-2 duration-200"
                     style={{ top: y - 96, left: x, transform: 'translateX(-50%)' }}
                 >
                     {isInMockupMode ? (
@@ -305,9 +305,11 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
                                     <ContextButton
                                         icon={EditTextIcon}
                                         label="编辑文字"
+                                        isActive={isTextEditing}
                                         onClick={() => {
                                             const { setIsTextEditing } = useCanvasStore.getState()
-                                            setIsTextEditing(true)
+                                            // Toggle state
+                                            setIsTextEditing(!isTextEditing)
                                         }}
                                     />
 
@@ -363,13 +365,14 @@ interface ContextButtonProps {
     onClick?: () => void
     iconOnly?: boolean
     badge?: string
+    isActive?: boolean
 }
 
-function ContextButton({ icon: Icon, label, onClick, iconOnly, badge }: ContextButtonProps) {
+function ContextButton({ icon: Icon, label, onClick, iconOnly, badge, isActive }: ContextButtonProps) {
     return (
         <button
             onClick={onClick}
-            className={`relative flex flex-col items-center justify-center gap-0.5 hover:bg-gray-50 rounded-lg text-gray-700 hover:text-gray-900 transition-all duration-150 group ${iconOnly ? 'px-2 py-1.5' : 'px-2 py-1 min-w-[48px]'
+            className={`relative flex flex-col items-center justify-center gap-0.5 hover:bg-gray-50 rounded-lg transition-all duration-150 group ${iconOnly ? 'px-2 py-1.5' : 'px-2 py-1 min-w-[48px]'} ${isActive ? 'text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-700' : 'text-gray-700 hover:text-gray-900'}
                 }`}
             title={label}
         >
@@ -464,7 +467,7 @@ export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: nu
 
     return (
         <div
-            className="absolute z-[60] pointer-events-auto h-fit"
+            className="absolute z-[100] pointer-events-auto h-fit"
             style={{
                 top: y,
                 left: x,

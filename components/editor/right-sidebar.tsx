@@ -5,6 +5,7 @@ import { ArrowUp, Clock, Plus, Share2, Paperclip, ChevronLeft, ChevronRight, Che
 import { Button } from "@/components/ui/button"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import { useAgentStore } from "@/lib/store/agent-store"
+import { useI18n } from "@/lib/i18n"
 import { ModelPreferencePanel } from "@/components/agent/model-preference-panel"
 import { ModelType } from "@/lib/models/types"
 import { MessageBubble, StreamStep } from "@/components/agent/message-bubble"
@@ -48,6 +49,7 @@ interface ChatMessage {
 }
 
 export function RightSidebar({ projectId }: RightSidebarProps) {
+    const { t, locale } = useI18n()
     const [prompt, setPrompt] = useState("")
     const [isProcessing, setIsProcessing] = useState(false)
     const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
@@ -222,7 +224,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                         // Load initial welcome
                         setChatHistory([{
                             role: 'agent',
-                            content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！',
+                            content: t('sidebar.welcome'),
                             type: 'text'
                         }])
                     }
@@ -390,7 +392,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
         const userMsg: ChatMessage = {
             role: 'user',
-            content: text || (uploadedImages.length > 0 ? '请分析这些图片' : ''),
+            content: text || (uploadedImages.length > 0 ? t('message.analyzeImages') : ''),
             type: (uploadedImages.length > 0 || markers.length > 0) ? 'image' : 'text',
             images: initialDisplayImages.length > 0 ? initialDisplayImages : undefined
         }
@@ -462,7 +464,8 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                         relY: m.relY,
                         layerId: m.layerId
                     })) : undefined,
-                    sessionId: sessionId // 🔥 Pass sessionId for context isolation
+                    sessionId: sessionId, // 🔥 Pass sessionId for context isolation
+                    locale: locale // 🔥 Pass user's language preference for AI responses
                 }),
                 signal: abortControllerRef.current.signal
             })
@@ -677,7 +680,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
         if (!projectId) return
 
         // 确认对话框
-        if (!confirm('确定要清空当前对话吗？此操作无法撤销。')) {
+        if (!confirm(t('confirm.clearChat'))) {
             return
         }
 
@@ -702,7 +705,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
             // 重置本地状态
             setChatHistory([{
                 role: 'agent',
-                content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！',
+                content: t('sidebar.welcome'),
                 type: 'text'
             }])
             setPrompt("")
@@ -801,16 +804,16 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
                     {/* Right side - Action buttons */}
                     <div className="flex items-center gap-2">
-                        <Tooltip content={!hasRealMessages ? "暂无对话可新建" : "新建对话"} side="bottom">
+                        <Tooltip content={!hasRealMessages ? t('sidebar.noConversation') : t('sidebar.newChat')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-[#1F2937] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#8B8B8B] transition-colors"
-                                onClick={() => setChatHistory([{ role: 'agent', content: 'Hi，我是你的AI设计师\n让我们开始今天的创作吧！', type: 'text' }])}
+                                onClick={() => setChatHistory([{ role: 'agent', content: t('sidebar.welcome'), type: 'text' }])}
                                 disabled={!hasRealMessages}
                             >
                                 <Plus className="w-5 h-5" strokeWidth={2} />
                             </button>
                         </Tooltip>
-                        <Tooltip content={!hasRealMessages ? "暂无对话可清空" : "清空对话"} side="bottom">
+                        <Tooltip content={!hasRealMessages ? t('sidebar.noConversation') : t('sidebar.clearChat')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-red-500 hover:bg-red-50 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#8B8B8B] transition-colors"
                                 onClick={handleClearChat}
@@ -819,7 +822,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <Trash2 className="w-5 h-5" strokeWidth={2} />
                             </button>
                         </Tooltip>
-                        <Tooltip content={!hasRealMessages ? "暂无历史对话" : "历史对话"} side="bottom">
+                        <Tooltip content={!hasRealMessages ? t('sidebar.noHistory') : t('sidebar.history')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-[#1F2937] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#8B8B8B] transition-colors"
                                 onClick={toggleHistory}
@@ -828,7 +831,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <Clock className="w-5 h-5" strokeWidth={2} />
                             </button>
                         </Tooltip>
-                        <Tooltip content={!hasRealMessages ? "暂无对话可分享" : "分享"} side="bottom">
+                        <Tooltip content={!hasRealMessages ? t('sidebar.noConversation') : t('sidebar.share')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-[#1F2937] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#8B8B8B] transition-colors"
                                 disabled={!hasRealMessages}
@@ -836,7 +839,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <Share2 className="w-5 h-5" strokeWidth={2} />
                             </button>
                         </Tooltip>
-                        <Tooltip content={!hasRealMessages ? "暂无文件可查看" : "文件列表"} side="bottom">
+                        <Tooltip content={!hasRealMessages ? t('sidebar.noFiles') : t('sidebar.files')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-[#1F2937] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[#8B8B8B] transition-colors"
                                 onClick={toggleFiles}
@@ -845,7 +848,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <FileText className="w-5 h-5" strokeWidth={2} />
                             </button>
                         </Tooltip>
-                        <Tooltip content="收起" side="bottom">
+                        <Tooltip content={t('sidebar.collapse')} side="bottom">
                             <button
                                 className="h-8 w-8 rounded-full flex items-center justify-center text-[#8B8B8B] hover:text-[#1F2937] hover:bg-gray-100 transition-colors"
                                 onClick={() => setSidebarExpanded(false)}
@@ -880,10 +883,10 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         </div>
                                         <div className="flex-1 pt-1">
                                             <h3 className="text-[15px] font-semibold text-gray-900 mb-1.5 leading-tight">
-                                                试试这些 Lovart Skills
+                                                {t('sidebar.welcomeTitle')}
                                             </h3>
                                             <p className="text-[13px] text-gray-500 leading-relaxed">
-                                                我们将行业最佳实践封装为Skills，只需输入简单的需求，即刻实现专业产出。
+                                                {t('sidebar.welcomeDesc')}
                                             </p>
                                         </div>
                                     </div>
@@ -961,7 +964,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         <div className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '150ms' }} />
                                         <div className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '300ms' }} />
                                     </div>
-                                    <span>思考中...</span>
+                                    <span>{t('message.thinking')}</span>
                                 </div>
                             )}
                         </div>
@@ -998,9 +1001,9 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                                         </span>
                                                         <span className="text-xs text-orange-700 font-medium max-w-[100px] truncate">
                                                             {marker.isAnalyzing ? (
-                                                                <span className="animate-pulse">分析中...</span>
+                                                                <span className="animate-pulse">{t('upload.analyzing')}</span>
                                                             ) : (
-                                                                marker.description || '标记区域'
+                                                                marker.description || t('upload.markedArea')
                                                             )}
                                                         </span>
                                                         <ChevronDown className="w-3 h-3 text-orange-400" />
@@ -1023,7 +1026,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                                                 />
                                                             )}
                                                             <span className="text-[13px] text-gray-800 flex-1">
-                                                                {marker.description || '标记区域'}
+                                                                {marker.description || t('upload.markedArea')}
                                                             </span>
                                                             <Check className="w-4 h-4 text-orange-500" strokeWidth={2.5} />
                                                         </div>
@@ -1031,7 +1034,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                                             <MapPin className="w-4 h-4 text-gray-400" />
                                                             <input
                                                                 type="text"
-                                                                placeholder="自定义"
+                                                                placeholder={t('upload.customize')}
                                                                 className="flex-1 text-[13px] text-gray-800 bg-transparent border-0 outline-none placeholder:text-gray-400"
                                                                 onKeyDown={(e) => {
                                                                     if (e.key === 'Enter' && e.currentTarget.value) {
@@ -1102,8 +1105,8 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                     disabled={isProcessing}
                                     placeholder={
                                         isProcessing
-                                            ? "AI 正在思考并生成中..."
-                                            : (uploadedImages.length > 0 ? "描述您希望 AI 如何分析这些图片..." : "请输入你的设计需求")
+                                            ? t('input.placeholderProcessing')
+                                            : (uploadedImages.length > 0 ? t('input.placeholderWithImages') : t('input.placeholder'))
                                     }
                                     autoFocus={false}
                                     className="w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus-visible:ring-0 resize-none px-2 text-[14px] text-gray-900 min-h-[60px] placeholder:text-[#BBB] leading-relaxed"
@@ -1114,7 +1117,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                 <div className="flex items-center justify-between mt-1">
                                     {/* Left: Attachment & Agent */}
                                     <div className="flex items-center gap-1">
-                                        <Tooltip content={uploadedImages.length >= 5 ? "最多上传 5 张图片" : "添加图片"} side="top">
+                                        <Tooltip content={uploadedImages.length >= 5 ? t('upload.maxImages') : t('tooltip.addImage')} side="top">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
@@ -1142,7 +1145,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                             />
                                             
                                             {/* Turbo Mode (Lightbulb) */}
-                                            <Tooltip content="极速模式" side="top">
+                                            <Tooltip content={t('mode.speedMode')} side="top">
                                                 <button
                                                     onClick={() => {
                                                         if (!fastMode) {
@@ -1161,7 +1164,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                             </Tooltip>
 
                                             {/* Thinking Mode (Zap) */}
-                                            <Tooltip content="深度思考" side="top">
+                                            <Tooltip content={t('mode.deepThinking')} side="top">
                                                 <button
                                                     onClick={() => {
                                                         if (!thinkingMode) {
@@ -1181,7 +1184,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         </div>
 
                                         {/* Network Mode */}
-                                        <Tooltip content="联网搜索" side="top">
+                                        <Tooltip content={t('mode.webSearch')} side="top">
                                             <button
                                                 onClick={toggleNetworkMode}
                                                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all border ${
@@ -1196,7 +1199,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
 
                                         {/* Model Picker - Permanently Active */}
                                         <div className="relative">
-                                            <Tooltip content="模型选择" side="top">
+                                            <Tooltip content={t('tooltip.modelSelection')} side="top">
                                                 <button
                                                     onClick={() => toggleModelPreference()}
                                                     className="w-8 h-8 rounded-full flex items-center justify-center transition-all bg-[#F0F7FF] border border-[#147DFF] text-[#147DFF] hover:bg-[#E6F2FF] ml-0.5"
@@ -1214,7 +1217,7 @@ export function RightSidebar({ projectId }: RightSidebarProps) {
                                         </div>
 
                                         {/* Send Button */}
-                                        <Tooltip content="发送" side="top">
+                                        <Tooltip content={t('tooltip.send')} side="top">
                                             <Button
                                                 size="icon"
                                                 onClick={() => handleSend()}

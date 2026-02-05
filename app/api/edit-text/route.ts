@@ -2,24 +2,75 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export async function POST(request: NextRequest) {
     try {
-        const { imageUrl, originalText, newText } = await request.json();
+        const body = await request.json();
+        console.log('[API /edit-text] Request body:', JSON.stringify(body, null, 2));
+        const { imageUrl, originalText, newText, changes, maskImage } = body;
 
         if (!imageUrl) {
             return NextResponse.json({ error: 'Image URL is required' }, { status: 400 });
         }
 
-        if (!originalText || !newText) {
-            return NextResponse.json({ error: 'originalText and newText are required' }, { status: 400 });
+        if ((!originalText || !newText) && (!changes || changes.length === 0)) {
+            return NextResponse.json({ error: 'Either originalText/newText OR changes array is required' }, { status: 400 });
         }
 
         console.log('[API /edit-text] Starting text edit operation');
-        console.log('[API /edit-text] Original:', originalText, '→ New:', newText);
 
-        // Build the prompt for text replacement with anti-watermark instruction
-        const editPrompt = `将图片中的文字"${originalText}"替换为"${newText}"。重要提示：不要在图片上添加任何"AI生成"、"AI"、"人工智能生成"等文字、水印或标识。保持图片干净专业，不要有任何AI相关的标签或文字覆盖。`;
+        // Optimize prompt for inpainting if mask is present
+        let promptContent = "";
+        let inpaintingPrompt = ""; // Simplified prompt for inpainting (what to content fill)
+
+        if (changes && Array.isArray(changes) && changes.length > 0) {
+            console.log('[API /edit-text] Processing batch changes:', changes.length);
+            promptContent = changes.map((c: any) => `将图片中的文字"${c.originalText}"替换为"${c.newText}"`).join('，');
+            inpaintingPrompt = changes.map((c: any) => `${c.newText}`).join(', '); // Just the new text
+        } else {
+            console.log('[API /edit-text] Original:', originalText, '→ New:', newText);
+            promptContent = `将图片中的文字"${originalText}"替换为"${newText}"`;
+            inpaintingPrompt = newText;
+        }
 
         const router = (await import('@/lib/models/router')).modelRouter;
         let resultUrl: string;
+
+        // --- NEW: Handle Masking (Strict Inpainting) ---
+        if (maskImage) {
+            console.log('[API /edit-text] Mask provided, using Inpainting pipeline for strict placement');
+            const fullInpaintPrompt = `Text showing "${inpaintingPrompt}". High quality, sharp text, matching background style.`;
+            // Or better: just the text often works well for inpainting models if they are good at text.
+            // Wanx/Qwen might need specific instruction.
+            // Let's try to be descriptive.
+
+            // 1. Try Alibaba Inpaint (Wanx) - likely best for this
+            const alibabaProvider = (router as any).providers.get('alibaba');
+            if (alibabaProvider && typeof alibabaProvider.inpaint === 'function') {
+                try {
+                    console.log('[API /edit-text] Using Alibaba Inpaint with mask');
+                    resultUrl = await alibabaProvider.inpaint(imageUrl, maskImage, fullInpaintPrompt);
+                    return NextResponse.json({ success: true, url: resultUrl });
+                } catch (err: any) {
+                    console.warn('[API /edit-text] Alibaba Inpaint failed:', err.message);
+                }
+            }
+
+            // 2. Fallback to Volcengine Inpaint
+            const volcengineProvider = (router as any).providers.get('volcengine');
+            if (volcengineProvider && typeof volcengineProvider.inpaint === 'function') {
+                try {
+                    console.log('[API /edit-text] Using Volcengine Inpaint with mask');
+                    resultUrl = await volcengineProvider.inpaint(imageUrl, maskImage, fullInpaintPrompt);
+                    return NextResponse.json({ success: true, url: resultUrl });
+                } catch (err: any) {
+                    console.warn('[API /edit-text] Volcengine Inpaint failed:', err.message);
+                }
+            }
+
+            console.warn('[API /edit-text] All inpainting providers failed, falling back to global edit');
+        }
+
+        // --- Original Global Edit Logic ---
+        // Build the prompt for text replacement with anti-watermark instruction
+        const editPrompt = `${promptContent}。重要提示：不要在图片上添加任何"AI生成"、"AI"、"人工智能生成"等文字、水印或标识。保持图片干净专业，不要有任何AI相关的标签或文字覆盖。`;
 
         // 优先使用火山引擎（图生图）
         const volcengineProvider = (router as any).providers.get('volcengine');

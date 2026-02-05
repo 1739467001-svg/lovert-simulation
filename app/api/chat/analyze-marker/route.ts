@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { buildMarkerAnalysisPrompt } from '@/lib/ai/prompts/helpers'
+import { Locale } from '@/lib/i18n/config'
 
 /**
  * 标记分析 API - 使用 NVIDIA kimi-k2.5 多模态模型分析标记位置的内容
@@ -163,7 +165,7 @@ async function callGLMAPI(apiKey: string, model: string, imageData: string, prom
 }
 export async function POST(request: NextRequest) {
     try {
-        const { imageUrl, relX, relY } = await request.json()
+        const { imageUrl, relX, relY, locale } = await request.json()
 
         if (!imageUrl) {
             return NextResponse.json({ success: false, error: 'imageUrl is required' }, { status: 400 })
@@ -171,16 +173,10 @@ export async function POST(request: NextRequest) {
 
         console.log('[Marker Analyze] 开始分析标记位置')
         console.log('[Marker Analyze] 相对坐标:', { relX, relY })
+        console.log('[Marker Analyze] 用户语言:', locale)
 
-        // 构建位置描述提示
-        let positionHint = ''
-        if (relX !== undefined && relY !== undefined) {
-            const xPos = relX < 0.33 ? '左侧' : relX > 0.66 ? '右侧' : '中间'
-            const yPos = relY < 0.33 ? '上方' : relY > 0.66 ? '下方' : '中间'
-            positionHint = `用户标记了图片的${yPos}${xPos}区域（约${Math.round(relX * 100)}%, ${Math.round(relY * 100)}%位置）。`
-        }
-
-        const prompt = `${positionHint}请用简短的中文（最多6个字）描述用户标记位置附近的主要视觉元素。只返回描述词，不要解释。例如：二维码、人物、红色按钮、文字"购买"、装饰图案`
+        // 使用国际化的标记分析提示词
+        const prompt = buildMarkerAnalysisPrompt(locale as Locale, relX, relY)
 
         // 确保图片格式正确
         let imageData = imageUrl

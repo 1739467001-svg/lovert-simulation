@@ -7,6 +7,8 @@ import { Lightbulb, Loader2, Download, RotateCcw, Copy, Check } from 'lucide-rea
 import { CollapsibleStep, ImageGallery, FeatureList, ModelTag } from './collapsible-step'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { useI18n } from '@/lib/i18n'
+
 
 // Types for streaming messages
 export interface StreamStep {
@@ -57,6 +59,12 @@ export function MessageBubble({
     messageIndex
 }: MessageBubbleProps) {
     const [copied, setCopied] = React.useState(false)
+    const { t } = useI18n()
+
+    // Get localized text
+    const getText = (key: string) => {
+        return t(`message.${key}` as any)
+    }
 
     const handleCopy = () => {
         if (content) {
@@ -106,25 +114,25 @@ export function MessageBubble({
                         <button
                             onClick={handleRetry}
                             className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                            title="重新发送"
+                            title={getText('resend')}
                         >
                             <RotateCcw className="w-3 h-3" />
-                            <span>重试</span>
+                            <span>{getText('retry')}</span>
                         </button>
                         <button
                             onClick={handleCopy}
                             className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
-                            title="复制内容"
+                            title={getText('copyContent')}
                         >
                             {copied ? (
                                 <>
                                     <Check className="w-3 h-3" />
-                                    <span>已复制</span>
+                                    <span>{getText('copied')}</span>
                                 </>
                             ) : (
                                 <>
                                     <Copy className="w-3 h-3" />
-                                    <span>复制</span>
+                                    <span>{getText('copy')}</span>
                                 </>
                             )}
                         </button>
@@ -227,7 +235,7 @@ export function MessageBubble({
                                     <button
                                         onClick={() => handleDownload(images[0], 'lovart-design.png')}
                                         className="w-8 h-8 flex items-center justify-center bg-white/90 hover:bg-white text-gray-800 rounded-lg shadow-lg transition-all"
-                                        title="下载图片"
+                                        title={getText('downloadImage')}
                                     >
                                         <Download className="w-4 h-4" />
                                     </button>
@@ -267,6 +275,13 @@ const handleDownload = async (url: string, filename: string) => {
 
 // Component to render individual stream steps
 function StreamStepRenderer({ step }: { step: StreamStep }) {
+    const { t } = useI18n()
+
+    // Get localized text
+    const getText = (key: string) => {
+        return t(`message.${key}` as any)
+    }
+
     switch (step.step) {
         case 'thinking':
             return (
@@ -348,7 +363,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                                     <button
                                         onClick={() => handleDownload(step.imageUrl!, 'lovart-design.png')}
                                         className="w-8 h-8 flex items-center justify-center bg-white/90 hover:bg-white text-gray-800 rounded-lg shadow-lg transition-all"
-                                        title="下载图片"
+                                        title={getText('downloadImage')}
                                     >
                                         <Download className="w-4 h-4" />
                                     </button>
@@ -372,7 +387,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
                                 >
                                     <Download className="w-3.5 h-3.5" />
-                                    下载视频
+                                    {getText('downloadVideo')}
                                 </button>
                             </div>
                         </div>
@@ -388,7 +403,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                                     </svg>
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <h4 className="text-sm font-medium text-gray-900">3D 模型已生成</h4>
+                                    <h4 className="text-sm font-medium text-gray-900">{getText('modelGenerated')}</h4>
                                     <p className="text-xs text-gray-500 truncate">{step.modelUrl.split('/').pop() || 'model.glb'}</p>
                                 </div>
                                 <button
@@ -396,7 +411,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                                     className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
                                 >
                                     <Download className="w-3.5 h-3.5" />
-                                    下载模型
+                                    {getText('downloadModel')}
                                 </button>
                             </div>
                         </div>
@@ -413,7 +428,7 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                     {/* 对话 ID 显示 */}
                     {step.projectId && (
                         <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
-                            <span className="text-[10px] text-gray-400">对话 ID:</span>
+                            <span className="text-[10px] text-gray-400">{getText('conversationId')}:</span>
                             <code className="text-[10px] text-gray-500 bg-gray-50 px-2 py-1 rounded font-mono select-all">
                                 {step.projectId}
                             </code>
@@ -423,9 +438,9 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
                                     // 可以添加一个 toast 提示
                                 }}
                                 className="text-[10px] text-blue-500 hover:text-blue-600 transition-colors"
-                                title="复制对话 ID"
+                                title={getText('copyId')}
                             >
-                                复制
+                                {getText('copy')}
                             </button>
                         </div>
                     )}
@@ -447,6 +462,12 @@ function StreamStepRenderer({ step }: { step: StreamStep }) {
 // 生成中占位符组件 - 支持动态时间
 function GeneratingPlaceholder({ step }: { step: StreamStep }) {
     const [elapsedTime, setElapsedTime] = React.useState(0)
+    const { t } = useI18n()
+
+    // Get localized text
+    const getText = (key: string) => {
+        return t(`message.${key}` as any)
+    }
 
     React.useEffect(() => {
         const timer = setInterval(() => {
@@ -466,7 +487,7 @@ function GeneratingPlaceholder({ step }: { step: StreamStep }) {
     const estimatedMins = Math.ceil(estimatedTime / 60)
 
     // 判断是否是视频生成
-    const isVideo = step.content?.includes('视频') || step.modelName?.toLowerCase().includes('video') || step.modelName?.toLowerCase().includes('seedance')
+    const isVideo = step.content?.includes('视频') || step.content?.includes('video') || step.modelName?.toLowerCase().includes('video') || step.modelName?.toLowerCase().includes('seedance')
     const is3D = step.content?.includes('3D') || step.content?.includes('3d') || step.modelName?.toLowerCase().includes('3d')
 
     // 根据类型选择图标和文案
@@ -487,10 +508,10 @@ function GeneratingPlaceholder({ step }: { step: StreamStep }) {
         </svg>
     )
 
-    const title = isVideo ? '视频生成中' : is3D ? '3D模型生成中' : '设计图生成中'
-    const subtitle = isVideo ? `使用 ${step.modelName || '视频模型'} 生成视频...` :
-        is3D ? `使用 ${step.modelName || '3D模型'} 生成3D模型...` :
-            `使用 ${step.modelName || '图片模型'} 生成图片...`
+    const title = isVideo ? getText('videoGenerating') : is3D ? getText('modelGenerating') : getText('imageGenerating')
+    const subtitle = isVideo ? `${getText('usingModel')} ${step.modelName || 'video model'} ${getText('generatingVideo')}` :
+        is3D ? `${getText('usingModel')} ${step.modelName || '3D model'} ${getText('generating3d')}` :
+            `${getText('usingModel')} ${step.modelName || 'image model'} ${getText('generatingVideo')}`
 
     return (
         <div className="space-y-3">

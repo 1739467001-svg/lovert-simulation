@@ -3,14 +3,16 @@
 import { useState } from 'react'
 import { useAgentStore } from '@/lib/store/agent-store'
 import { Sparkles, ChevronDown, Check } from 'lucide-react'
+import { useI18n } from '@/lib/i18n'
 
 const AGENT_OPTIONS = [
-    { value: 'universal', label: 'Agent', description: '通用智能助手' },
-    { value: 'image', label: '图像生成器', description: '专注图像创作' },
-    { value: 'video', label: '视频生成器', description: '专注视频制作' }
+    { value: 'universal', labelKey: 'agent.universal' as const, descKey: 'agent.universalDesc' as const },
+    { value: 'image', labelKey: 'agent.imageGenerator' as const, descKey: 'agent.imageGeneratorDesc' as const },
+    { value: 'video', labelKey: 'agent.videoGenerator' as const, descKey: 'agent.videoGeneratorDesc' as const }
 ] as const
 
 export function AgentDropdown() {
+    const { t } = useI18n()
     const { agentMode, setAgentMode } = useAgentStore()
     const [isOpen, setIsOpen] = useState(false)
 
@@ -23,7 +25,7 @@ export function AgentDropdown() {
                 className="flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#147DFF] text-[#147DFF] rounded-full text-[12px] font-medium hover:bg-[#F0F7FF] transition-all"
             >
                 <Sparkles className="w-3.5 h-3.5" strokeWidth={2.5} />
-                <span>{currentOption.label}</span>
+                <span>{t(currentOption.labelKey)}</span>
                 <ChevronDown className="w-3 h-3 opacity-60" />
             </button>
 
@@ -49,10 +51,10 @@ export function AgentDropdown() {
                                 >
                                     <div className="flex-1 min-w-0">
                                         <div className="flex items-center justify-between">
-                                            <span className="font-medium text-sm text-gray-900">{option.label}</span>
+                                            <span className="font-medium text-sm text-gray-900">{t(option.labelKey)}</span>
                                             {isSelected && <Check className="w-4 h-4 text-[#147DFF] shrink-0" />}
                                         </div>
-                                        <p className="text-xs text-gray-500 mt-0.5">{option.description}</p>
+                                        <p className="text-xs text-gray-500 mt-0.5">{t(option.descKey)}</p>
                                     </div>
                                 </button>
                             )

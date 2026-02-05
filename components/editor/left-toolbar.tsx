@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import { parsePsd } from "@/lib/utils/psd-utils"
+import { useI18n } from "@/lib/i18n"
 import {
     MousePointer2,
     Hand,
@@ -38,40 +39,40 @@ type ToolType = 'select' | 'hand' | 'mark' | 'rect' | 'circle' | 'triangle' | 's
 interface SubMenuItem {
     id: ToolType
     icon?: any
-    label: string
+    labelKey: string
     shortcut?: string
 }
 
-const SUB_MENUS: Record<string, SubMenuItem[]> = {
+const getSubMenus = (t: any): Record<string, SubMenuItem[]> => ({
     select: [
-        { id: 'select', icon: MousePointer2, label: '选择', shortcut: 'V' },
-        { id: 'hand', icon: Hand, label: '平移画布', shortcut: 'H' },
-        { id: 'mark', icon: MapPin, label: '标记', shortcut: 'M' }
+        { id: 'select', icon: MousePointer2, labelKey: 'toolbar.select', shortcut: 'V' },
+        { id: 'hand', icon: Hand, labelKey: 'toolbar.hand', shortcut: 'H' },
+        { id: 'mark', icon: MapPin, labelKey: 'toolbar.mark', shortcut: 'M' }
     ],
     plus: [
-        { id: 'new', label: '新增' },
-        { id: 'upload-image', icon: ImageIcon, label: '上传图片' },
-        { id: 'upload-video', icon: Video, label: '上传视频' },
-        { id: 'smart-board', icon: Palette, label: '智能画板', shortcut: 'F' }
+        { id: 'new', labelKey: 'toolbar.new' },
+        { id: 'upload-image', icon: ImageIcon, labelKey: 'toolbar.uploadImage' },
+        { id: 'upload-video', icon: Video, labelKey: 'toolbar.uploadVideo' },
+        { id: 'smart-board', icon: Palette, labelKey: 'toolbar.smartCanvas', shortcut: 'F' }
     ],
     shape: [
-        { id: 'rect', icon: Square, label: '矩形' },
-        { id: 'circle', icon: Circle, label: '圆形' },
-        { id: 'triangle', icon: Triangle, label: '三角形' },
-        { id: 'star', icon: Star, label: '星形' }
+        { id: 'rect', icon: Square, labelKey: 'toolbar.rectangle' },
+        { id: 'circle', icon: Circle, labelKey: 'toolbar.circle' },
+        { id: 'triangle', icon: Triangle, labelKey: 'toolbar.triangle' },
+        { id: 'star', icon: Star, labelKey: 'toolbar.star' }
     ],
     shapeText: [
-        { id: 'text-rect', icon: Square, label: '矩形' },
-        { id: 'text-circle', icon: Circle, label: '圆形' },
-        { id: 'text-bubble', icon: MessageSquare, label: '对话框' },
-        { id: 'text-arrow-left', icon: ArrowLeft, label: '左箭头' },
-        { id: 'text-arrow', icon: ArrowRight, label: '右箭头' } // Assuming this is right arrow
+        { id: 'text-rect', icon: Square, labelKey: 'toolbar.rectangle' },
+        { id: 'text-circle', icon: Circle, labelKey: 'toolbar.circle' },
+        { id: 'text-bubble', icon: MessageSquare, labelKey: 'toolbar.bubble' },
+        { id: 'text-arrow-left', icon: ArrowLeft, labelKey: 'toolbar.leftArrow' },
+        { id: 'text-arrow', icon: ArrowRight, labelKey: 'toolbar.rightArrow' }
     ],
     pen: [
-        { id: 'pencil', icon: Pencil, label: '铅笔', shortcut: '⇧P' },
-        { id: 'pen', icon: PenTool, label: '钢笔', shortcut: 'P' }
+        { id: 'pencil', icon: Pencil, labelKey: 'toolbar.pencil', shortcut: '⇧P' },
+        { id: 'pen', icon: PenTool, labelKey: 'toolbar.pen', shortcut: 'P' }
     ]
-}
+})
 
 interface LeftToolbarProps {
     isLayersOpen?: boolean
@@ -79,6 +80,8 @@ interface LeftToolbarProps {
 }
 
 export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) {
+    const { t } = useI18n()
+    const SUB_MENUS = getSubMenus(t)
     const { tool, setTool, addLayer } = useCanvasStore()
     const [expandedMenu, setExpandedMenu] = useState<string | null>(null)
     const [selectedTools, setSelectedTools] = useState<Record<string, ToolType>>({
@@ -106,7 +109,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
 
             addLayer({
                 type: 'gen_frame',
-                name: '智能画板',
+                name: t('toolbar.smartCanvas'),
                 x: viewportCenterX - width / 2,
                 y: viewportCenterY - height / 2,
                 width,
@@ -204,7 +207,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'image',
-                    name: `上传图片 ${new Date().toLocaleTimeString()}`,
+                    name: `${t('toolbar.uploadedImage')} ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -220,7 +223,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'video',
-                    name: `上传视频 ${new Date().toLocaleTimeString()}`,
+                    name: `${t('toolbar.uploadedVideo')} ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -242,7 +245,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'image',
-                    name: `上传图片 ${new Date().toLocaleTimeString()}`,
+                    name: `${t('toolbar.uploadedImage')} ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -258,7 +261,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 const { x, y } = getCenteredPosition(width, height)
                 addLayer({
                     type: 'video',
-                    name: `上传视频 ${new Date().toLocaleTimeString()}`,
+                    name: `${t('toolbar.uploadedVideo')} ${new Date().toLocaleTimeString()}`,
                     x,
                     y,
                     width,
@@ -290,7 +293,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
             <ToolbarButtonWithMenu
                 menuKey="select"
                 icon={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.icon || MousePointer2}
-                label={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.label || "选择"}
+                label={t(SUB_MENUS.select.find(item => item.id === selectedTools.select)?.labelKey || 'toolbar.select')}
                 shortcut={SUB_MENUS.select.find(item => item.id === selectedTools.select)?.shortcut || "V"}
                 active={['select', 'hand', 'mark'].includes(tool)}
                 expanded={expandedMenu === 'select'}
@@ -299,13 +302,14 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 onMainClick={() => handleMainButtonClick('select', true)}
                 onSubItemClick={(toolId) => handleToolClick('select', toolId)}
                 onClose={() => setExpandedMenu(null)}
+                t={t}
             />
 
             {/* Plus Button with Submenu */}
             <ToolbarButtonWithMenu
                 menuKey="plus"
                 icon={Plus}
-                label="新建"
+                label={t('toolbar.new')}
                 active={false}
                 expanded={expandedMenu === 'plus'}
                 selectedTool={selectedTools.plus}
@@ -313,6 +317,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 onMainClick={() => handleMainButtonClick('plus', true)}
                 onSubItemClick={(toolId) => handleToolClick('plus', toolId)}
                 onClose={() => setExpandedMenu(null)}
+                t={t}
             />
 
             <div className="w-8 h-px bg-gray-100 my-1" />
@@ -325,12 +330,13 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 onMainClick={() => handleMainButtonClick('shape', true)}
                 onSubItemClick={(toolId) => handleToolClick('shape', toolId)}
                 onClose={() => setExpandedMenu(null)}
+                t={t}
             />
 
             {/* Text Tool (No Submenu) */}
             <ToolbarButton
                 icon={Type}
-                label="文字"
+                label={t('toolbar.text')}
                 shortcut="T"
                 active={tool === 'text'}
                 onClick={() => handleMainButtonClick('text', false)}
@@ -340,7 +346,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
             <ToolbarButtonWithMenu
                 menuKey="pen"
                 icon={Pencil}
-                label="铅笔"
+                label={t('toolbar.pencil')}
                 active={['pencil', 'pen'].includes(tool)}
                 expanded={expandedMenu === 'pen'}
                 selectedTool={selectedTools.pen}
@@ -348,11 +354,12 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
                 onMainClick={() => handleMainButtonClick('pen', true)}
                 onSubItemClick={(toolId) => handleToolClick('pen', toolId)}
                 onClose={() => setExpandedMenu(null)}
+                t={t}
             />
 
             <ToolbarButton
                 icon={ImageIcon}
-                label="图片生成器"
+                label={t('toolbar.imageGenerator')}
                 active={tool === 'generator'}
                 onClick={() => handleMainButtonClick('generator', false)}
             />
@@ -360,7 +367,7 @@ export function LeftToolbar({ isLayersOpen, onToggleLayers }: LeftToolbarProps) 
             {/* Video Generator (No Submenu) */}
             <ToolbarButton
                 icon={Film}
-                label="视频生成器"
+                label={t('toolbar.videoGenerator')}
                 active={tool === 'video-generator'}
                 onClick={() => handleMainButtonClick('video-generator', false)}
             />
@@ -425,6 +432,7 @@ interface ToolbarButtonWithMenuProps {
     onMainClick: () => void
     onSubItemClick: (toolId: ToolType) => void
     onClose: () => void
+    t: any
 }
 
 function ToolbarButtonWithMenu({
@@ -437,7 +445,8 @@ function ToolbarButtonWithMenu({
     subMenu,
     onMainClick,
     onSubItemClick,
-    onClose
+    onClose,
+    t
 }: ToolbarButtonWithMenuProps) {
     return (
         <div className="relative">
@@ -475,7 +484,7 @@ function ToolbarButtonWithMenu({
                             >
                                 {item.icon && <item.icon className={`w-4 h-4 ${active && selectedTool === item.id ? 'text-black' : 'text-gray-500 group-hover/item:text-black'}`} />}
                                 <span className={`flex-1 text-[13px] font-medium ${!item.icon ? 'px-1' : ''} ${active && selectedTool === item.id ? 'text-black' : 'text-gray-600 group-hover/item:text-black'}`}>
-                                    {item.label}
+                                    {t(item.labelKey)}
                                 </span>
                                 {item.shortcut && (
                                     <span className="text-xs text-gray-400">{item.shortcut}</span>
@@ -495,8 +504,10 @@ function ShapeToolbarButton({
     selectedTool,
     onMainClick,
     onSubItemClick,
-    onClose
+    onClose,
+    t
 }: Omit<ToolbarButtonWithMenuProps, 'menuKey' | 'icon' | 'label' | 'subMenu'>) {
+    const SUB_MENUS = getSubMenus(t)
     // Current Icon logic: Find icon in shape or shapeText
     let CurrentIcon = Square
     const allShapeTools = [...SUB_MENUS.shape, ...SUB_MENUS.shapeText]
@@ -510,7 +521,7 @@ function ShapeToolbarButton({
                 className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all group relative
                 ${active ? 'bg-gray-100 text-black' : 'text-gray-500 hover:bg-gray-100 hover:text-black'}
                 `}
-                title="形状"
+                title={t('toolbar.shape')}
             >
                 <CurrentIcon className="w-5 h-5" />
             </button>
@@ -524,7 +535,7 @@ function ShapeToolbarButton({
                     />
                     <div className="absolute left-14 top-0 bg-white rounded-xl shadow-[0_4px_24px_rgba(0,0,0,0.12)] border-0 p-3 z-50 min-w-[200px]">
                         {/* 形状 Section */}
-                        <div className="text-xs text-gray-400 mb-2 px-1">形状</div>
+                        <div className="text-xs text-gray-400 mb-2 px-1">{t('toolbar.shape')}</div>
                         <div className="flex bg-gray-50/50 rounded-lg p-1.5 mb-3 gap-1">
                             {SUB_MENUS.shape.map((item) => (
                                 <button
@@ -533,7 +544,7 @@ function ShapeToolbarButton({
                                     className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors
                                     ${selectedTool === item.id ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}
                                     `}
-                                    title={item.label}
+                                    title={t(item.labelKey)}
                                 >
                                     {item.icon && <item.icon className="w-4 h-4" />}
                                 </button>
@@ -541,7 +552,7 @@ function ShapeToolbarButton({
                         </div>
 
                         {/* 形状文本 Section */}
-                        <div className="text-xs text-gray-400 mb-2 px-1">形状文本</div>
+                        <div className="text-xs text-gray-400 mb-2 px-1">{t('toolbar.shapeText')}</div>
                         <div className="flex bg-gray-50/50 rounded-lg p-1.5 gap-1">
                             {SUB_MENUS.shapeText.map((item) => (
                                 <button
@@ -550,7 +561,7 @@ function ShapeToolbarButton({
                                     className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors
                                     ${selectedTool === item.id ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}
                                     `}
-                                    title={item.label}
+                                    title={t(item.labelKey)}
                                 >
                                     {item.icon && <item.icon className="w-4 h-4" />}
                                 </button>

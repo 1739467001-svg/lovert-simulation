@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useCanvasStore } from '@/lib/store/canvas-store'
+import { useI18n } from '@/lib/i18n'
 import { Layers, Clock, X, Eye, EyeOff, Trash2, GripVertical, Pencil, Lock, Unlock, Folder, FolderPlus, FolderMinus, Wand2 } from 'lucide-react'
 import { EffectsPanel } from './effects-panel'
 import {
@@ -29,6 +30,7 @@ interface LayerPanelProps {
 }
 
 export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPanelProps) {
+    const { t } = useI18n()
     // Removed internal isOpen state
     const [activeTab, setActiveTab] = useState<'history' | 'layers'>('layers')
     const [editingId, setEditingId] = useState<string | null>(null)
@@ -142,13 +144,13 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                     <div className="w-6 h-6 bg-black rounded-full flex items-center justify-center">
                         <Layers className="w-3.5 h-3.5 text-white" />
                     </div>
-                    <span className="text-sm font-medium text-gray-900">图层</span>
+                    <span className="text-sm font-medium text-gray-900">{t('canvas.layers')}</span>
                 </div>
                 {onClose && (
                     <button
                         onClick={onClose}
                         className="p-1 hover:bg-gray-100 rounded transition-colors"
-                        title="关闭"
+                        title={t('common.close')}
                     >
                         <X className="w-4 h-4 text-gray-500" />
                     </button>
@@ -165,7 +167,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                             : 'text-gray-500 hover:text-gray-700'
                         }`}
                 >
-                    历史记录
+                    {t('layerPanel.history')}
                     {activeTab === 'history' && (
                         <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gray-900" />
                     )}
@@ -178,7 +180,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                             : 'text-gray-500 hover:text-gray-700'
                         }`}
                 >
-                    图层
+                    {t('layerPanel.layers')}
                     {activeTab === 'layers' && (
                         <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gray-900" />
                     )}
@@ -190,37 +192,37 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                 <div className="px-3 py-3 border-b border-gray-100 bg-gray-50 space-y-3">
                     {/* Blend Mode */}
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-gray-700">混合模式</span>
+                        <span className="text-xs font-medium text-gray-700">{t('layerPanel.blendMode')}</span>
                         <select
                             value={selectedLayer.blendMode || 'source-over'}
                             onChange={(e) => updateLayer(selectedLayer.id, { blendMode: e.target.value })}
                             className="text-xs text-gray-900 bg-white border border-gray-300 rounded px-2 py-1 outline-none focus:border-blue-500 min-w-[100px]"
                         >
-                            <option value="source-over">正常</option>
-                            <optgroup label="变暗">
-                                <option value="multiply">正片叠底 (Multiply)</option>
-                                <option value="darken">变暗 (Darken)</option>
-                                <option value="color-burn">颜色加深 (Color Burn)</option>
+                            <option value="source-over">{t('layerPanel.blendModes.normal')}</option>
+                            <optgroup label={t('layerPanel.blendModes.darken')}>
+                                <option value="multiply">{t('layerPanel.blendModes.multiply')}</option>
+                                <option value="darken">{t('layerPanel.blendModes.darkenMode')}</option>
+                                <option value="color-burn">{t('layerPanel.blendModes.colorBurn')}</option>
                             </optgroup>
-                            <optgroup label="变亮">
-                                <option value="screen">滤色 (Screen)</option>
-                                <option value="lighten">变亮 (Lighten)</option>
-                                <option value="color-dodge">颜色减淡 (Color Dodge)</option>
+                            <optgroup label={t('layerPanel.blendModes.lighten')}>
+                                <option value="screen">{t('layerPanel.blendModes.screen')}</option>
+                                <option value="lighten">{t('layerPanel.blendModes.lightenMode')}</option>
+                                <option value="color-dodge">{t('layerPanel.blendModes.colorDodge')}</option>
                             </optgroup>
-                            <optgroup label="对比">
-                                <option value="overlay">叠加 (Overlay)</option>
-                                <option value="soft-light">柔光 (Soft Light)</option>
-                                <option value="hard-light">强光 (Hard Light)</option>
+                            <optgroup label={t('layerPanel.blendModes.contrast')}>
+                                <option value="overlay">{t('layerPanel.blendModes.overlay')}</option>
+                                <option value="soft-light">{t('layerPanel.blendModes.softLight')}</option>
+                                <option value="hard-light">{t('layerPanel.blendModes.hardLight')}</option>
                             </optgroup>
-                            <optgroup label="比较">
-                                <option value="difference">差值 (Difference)</option>
-                                <option value="exclusion">排除 (Exclusion)</option>
+                            <optgroup label={t('layerPanel.blendModes.comparison')}>
+                                <option value="difference">{t('layerPanel.blendModes.difference')}</option>
+                                <option value="exclusion">{t('layerPanel.blendModes.exclusion')}</option>
                             </optgroup>
-                            <optgroup label="色彩">
-                                <option value="hue">色相 (Hue)</option>
-                                <option value="saturation">饱和度 (Saturation)</option>
-                                <option value="color">颜色 (Color)</option>
-                                <option value="luminosity">明度 (Luminosity)</option>
+                            <optgroup label={t('layerPanel.blendModes.color')}>
+                                <option value="hue">{t('layerPanel.blendModes.hue')}</option>
+                                <option value="saturation">{t('layerPanel.blendModes.saturation')}</option>
+                                <option value="color">{t('layerPanel.blendModes.colorMode')}</option>
+                                <option value="luminosity">{t('layerPanel.blendModes.luminosity')}</option>
                             </optgroup>
                         </select>
                     </div>
@@ -228,7 +230,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                     {/* Opacity */}
                     <div>
                         <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-medium text-gray-700">不透明度</span>
+                            <span className="text-xs font-medium text-gray-700">{t('layerPanel.opacity')}</span>
                             <div className="flex items-center gap-1">
                                 <input
                                     type="number"
@@ -263,13 +265,13 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                         <div className="w-16 h-16 bg-gray-50 rounded-lg flex items-center justify-center mb-3">
                             <Clock className="w-8 h-8 text-gray-300" />
                         </div>
-                        <p className="text-xs text-center text-gray-400">暂无历史记录</p>
+                        <p className="text-xs text-center text-gray-400">{t('layerPanel.noHistory')}</p>
                     </div>
                 ) : (
                     <div className="p-2 space-y-1">
                         {layers.length === 0 ? (
                             <div className="text-center text-gray-400 text-xs py-8 px-4">
-                                暂无图层
+                                {t('layerPanel.noLayers')}
                             </div>
                         ) : (
                             <DndContext
@@ -295,6 +297,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                                             onCancelRename={handleCancelRename}
                                             onEditingNameChange={setEditingName}
                                             onToggleCollapse={() => toggleGroupCollapse(layer.id)}
+                                            t={t}
                                         />
                                     ))}
                                 </SortableContext>
@@ -309,7 +312,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                         onClick={() => createGroup(selectedIds)}
                         disabled={selectedIds.length === 0}
                         className="p-1.5 hover:bg-gray-200 rounded text-gray-600 disabled:opacity-30 disabled:hover:bg-transparent"
-                        title="创建组 (Group)"
+                        title={t('layerPanel.createGroup')}
                     >
                         <FolderPlus className="w-4 h-4" />
                     </button>
@@ -321,7 +324,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                         }}
                         disabled={!(selectedIds.length === 1 && layers.find(l => l.id === selectedIds[0])?.type === 'group')}
                         className="p-1.5 hover:bg-gray-200 rounded text-gray-600 disabled:opacity-30 disabled:hover:bg-transparent"
-                        title="解散组 (Ungroup)"
+                        title={t('layerPanel.ungroup')}
                     >
                         <FolderMinus className="w-4 h-4" />
                     </button>
@@ -330,7 +333,7 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                     <div className="relative">
                         <button
                             className={`p-1.5 hover:bg-white hover:text-blue-600 hover:shadow-sm rounded transition-all disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-500 ${showEffectsPanel ? 'bg-white text-blue-600 shadow-sm' : ''}`}
-                            title="图层效果"
+                            title={t('layerPanel.effects')}
                             onClick={() => setShowEffectsPanel(!showEffectsPanel)}
                             disabled={selectedIds.length !== 1}
                         >
@@ -347,13 +350,13 @@ export function LayerPanel({ isOpen = true, onClose, className = '' }: LayerPane
                 <div className="flex items-center gap-2">
                     <button
                         onClick={() => {
-                            if (selectedIds.length > 0 && confirm('确定要删除选中的图层吗？')) {
+                            if (selectedIds.length > 0 && confirm(t('layerPanel.confirmDelete'))) {
                                 selectedIds.forEach(id => removeLayer(id))
                             }
                         }}
                         disabled={selectedIds.length === 0}
                         className="p-1.5 hover:bg-red-100 rounded text-red-600 disabled:opacity-30 disabled:hover:bg-transparent"
-                        title="删除图层"
+                        title={t('layerPanel.deleteLayer')}
                     >
                         <Trash2 className="w-4 h-4" />
                     </button>
@@ -403,7 +406,8 @@ function LayerItem({
     onEditingNameChange,
     onToggleCollapse,
     depth,
-    dragHandleProps
+    dragHandleProps,
+    t
 }: {
     layer: any
     isSelected: boolean
@@ -420,6 +424,7 @@ function LayerItem({
     onToggleCollapse: () => void
     depth: number
     dragHandleProps?: any
+    t: any
 }) {
     const inputRef = useRef<HTMLInputElement>(null)
 
@@ -577,7 +582,7 @@ function LayerItem({
                             </span>
                             {/* Effects Indicator */}
                             {hasEffects && (
-                                <span className="text-[10px] font-bold text-gray-500 border border-gray-300 rounded px-0.5 bg-gray-100/50" title="已应用效果">fx</span>
+                                <span className="text-[10px] font-bold text-gray-500 border border-gray-300 rounded px-0.5 bg-gray-100/50" title={t('layerPanel.effectsApplied')}>fx</span>
                             )}
                         </div>
                         {/* Opacity indicator */}
@@ -600,7 +605,7 @@ function LayerItem({
                             onToggleLock()
                         }}
                         className="p-1 hover:bg-gray-200 rounded transition-all"
-                        title={layer.locked ? '解锁' : '锁定'}
+                        title={layer.locked ? t('layerPanel.unlock') : t('layerPanel.lock')}
                     >
                         {layer.locked ? (
                             <Lock className="w-3 h-3 text-gray-600" />
@@ -616,7 +621,7 @@ function LayerItem({
                             onStartRename()
                         }}
                         className="p-1 hover:bg-gray-200 rounded transition-all"
-                        title="重命名"
+                        title={t('layerPanel.rename')}
                     >
                         <Pencil className="w-3 h-3 text-gray-600" />
                     </button>
@@ -628,7 +633,7 @@ function LayerItem({
                             onToggleVisibility()
                         }}
                         className="p-1 hover:bg-gray-200 rounded transition-all"
-                        title={layer.visible ? '隐藏' : '显示'}
+                        title={layer.visible ? t('layerPanel.hide') : t('layerPanel.show')}
                     >
                         {layer.visible ? (
                             <Eye className="w-3.5 h-3.5 text-gray-600" />
@@ -641,12 +646,12 @@ function LayerItem({
                     <button
                         onClick={(e) => {
                             e.stopPropagation()
-                            if (confirm('确定要删除这个图层吗？')) {
+                            if (confirm(t('layerPanel.confirmDeleteLayer'))) {
                                 onDelete()
                             }
                         }}
                         className="p-1 hover:bg-red-100 rounded transition-all"
-                        title="删除"
+                        title={t('common.delete')}
                     >
                         <Trash2 className="w-3 h-3 text-red-600" />
                     </button>

@@ -174,7 +174,7 @@ interface CanvasState {
     setIsGenerativeFilling: (isGenerativeFilling: boolean) => void
     setIsQuickEditing: (isQuickEditing: boolean) => void
     generativeFill: (id: string, maskData: string, prompt: string) => Promise<void>
-    editText: (id: string, originalText: string, newText: string) => Promise<void>
+    editText: (id: string, originalText: string | Array<{ originalText: string, newText: string }>, newText?: string, maskImage?: string) => Promise<void>
     explodeLayer: (id: string) => Promise<void>
     upscaleLayer: (id: string, scale: 2 | 4) => Promise<void>
     eraseArea: (id: string, maskData: string, prompt?: string) => Promise<void>
@@ -1243,8 +1243,78 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         console.log('generativeFill placeholder')
     },
 
-    editText: async (id, originalText, newText) => {
-        console.log('editText placeholder')
+    editText: async (id, originalText, newText, maskImage) => {
+        const layer = get().layers.find(l => l.id === id)
+        if (!layer || layer.type !== 'image' || !layer.src) return
+
+        let changes: Array<{ originalText: string, newText: string }> = []
+        let promptLabel = ""
+
+        if (Array.isArray(originalText)) {
+            changes = originalText
+            promptLabel = `Batch Edit: ${changes.length} texts`
+            console.log(`[Store] editText batch: ${changes.length} items, mask: ${!!maskImage}`)
+        } else {
+            if (!newText) return
+            changes = [{ originalText, newText }]
+            promptLabel = `${originalText} -> ${newText}`
+            console.log(`[Store] editText: ${originalText} -> ${newText}`)
+        }
+
+        // Create a new layer for the result immediately (Side-by-side)
+        const newId = uuidv4()
+        const gap = 20
+        const newLayer: CanvasLayer = {
+            ...layer,
+            id: newId,
+            x: layer.x + (layer.width || 0) + gap, // Position to the right
+            y: layer.y,
+            visible: true,
+            genStatus: 'generating', // Set generating status on new layer
+            genPrompt: `正在修改文字: ${promptLabel}`
+        }
+
+        set((state) => ({
+            layers: [...state.layers, newLayer],
+            selectedIds: [newId] // Select the new layer
+        }))
+
+        try {
+            const response = await fetch('/api/edit-text', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    imageUrl: layer.src,
+                    originalText: Array.isArray(originalText) ? changes[0]?.originalText : originalText,
+                    newText: Array.isArray(originalText) ? changes[0]?.newText : newText,
+                    changes: Array.isArray(originalText) ? changes : undefined,
+                    maskImage // Pass mask to API
+                })
+            })
+
+            const data = await response.json()
+
+            if (data.success && data.url) {
+                console.log('[Store] editText success, updating new layer')
+                set((state) => ({
+                    layers: state.layers.map(l =>
+                        l.id === newId ? { ...l, src: data.url, genStatus: 'idle' } : l
+                    )
+                }))
+            } else {
+                console.error('[Store] editText failed:', data.error)
+                // Remove the failed layer
+                set((state) => ({
+                    layers: state.layers.filter(l => l.id !== newId)
+                }))
+            }
+        } catch (error) {
+            console.error('[Store] editText error:', error)
+            // Remove the failed layer
+            set((state) => ({
+                layers: state.layers.filter(l => l.id !== newId)
+            }))
+        }
     },
 
     setTriggerDownload: () => set({ downloadTrigger: Date.now() }),
@@ -1444,10 +1514,21 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
 
 }))
 
+// HMR-safe store creation for development
+// This prevents the store from being reset during hot module replacement
+declare global {
+    interface Window {
+        __CANVAS_STORE_CACHE_V3__?: ReturnType<typeof createCanvasStore>
+    }
+}
+
+// ... (rest of file)
+
 // HMR-safe store export
 // In development, the store is cached on the window object to survive hot module replacement
 // This prevents the canvas from resetting when you edit code and the module reloads
+// UPDATE: Changed to V3 to force refresh of store implementation for editText side-by-side fix
 export const useCanvasStore = typeof window !== 'undefined' && process.env.NODE_ENV === 'development'
-    ? (window.__CANVAS_STORE_CACHE__ ??= createCanvasStore())
+    ? (window.__CANVAS_STORE_CACHE_V3__ ??= createCanvasStore())
     : createCanvasStore()
 

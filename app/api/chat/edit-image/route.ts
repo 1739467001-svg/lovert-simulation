@@ -35,8 +35,23 @@ export async function POST(request: NextRequest) {
 
             try {
                 const body = await request.json()
-                const { message, modelId, images, markers } = body
+                const { message, modelId, images, markers, locale } = body
                 projectId = body.projectId
+
+                // 🔥 Language mapping for AI responses
+                const languageMap: Record<string, string> = {
+                    'zh-CN': 'Simplified Chinese (简体中文)',
+                    'zh-TW': 'Traditional Chinese (繁體中文)',
+                    'en': 'English',
+                    'de': 'German (Deutsch)',
+                    'ru': 'Russian (Русский)',
+                    'fr': 'French (Français)',
+                    'ko': 'Korean (한국어)',
+                    'pt': 'Portuguese (Português)',
+                    'ja': 'Japanese (日本語)',
+                    'it': 'Italian (Italiano)',
+                }
+                const userLanguage = locale && languageMap[locale] ? languageMap[locale] : 'Simplified Chinese (简体中文)'
 
                 // 🔥 注册任务到取消管理器
                 taskCancelManager.registerTask(projectId)
