@@ -37,29 +37,37 @@ import { useAgentStore } from "@/lib/store/agent-store"
 import { Tooltip } from "@/components/ui/tooltip"
 
 // Model options
-// Model options
 const MODELS = {
     Image: [
         { id: 'gemini-2.5-flash-image', name: 'Gemini 3 Pro Image', desc: "Google's latest image generation model.", time: '15s', icon: '✨' },
-        { id: 'qwen-max', name: 'Qwen Image Max', desc: "Alibaba's advanced image model.", time: '25s', icon: '🤖' },
-        { id: 'zaiwen-seedream', name: 'Seedream 4.0 Pro', desc: "Cinema-grade visual effects.", time: '20s', icon: '🎨' },
+        { id: 'zaiwen-nano-banana', name: 'Nano Banana Pro 4K', desc: '最高质量图像生成，支持4K精细画质', time: '30s', icon: '🍌' },
+        { id: 'zaiwen-seedream', name: 'Seedream 4.0 Pro', desc: 'Seedream 4.0 最新版 - 电影级视觉效果', time: '20s', icon: '🎨' },
+        { id: 'zaiwen-flux', name: 'FLUX.2 Pro', desc: 'FLUX 系列顶级模型 - 极致写实与构图', time: '30s', icon: '🎨' },
+        { id: 'alibaba-qwen-max', name: 'Qwen Image Max', desc: "Alibaba's most professional design model.", time: '10s', icon: '🤖' },
+        { id: 'volcengine-doubao', name: 'Doubao Seedream 5.0', desc: 'Doubao-Seedream 5.0 最新版 - 火山引擎绘图', time: '15s', icon: '🎨' },
+        { id: 'kling-image-o1', name: 'Kling Omni-Image', desc: '可灵 Omni-Image (O1) - 多模态智能生成', time: '25s', icon: '✨' },
+        { id: 'kling-v2-1', name: 'Kling V2.1', desc: '可灵 V2.1 - 最新版本', time: '20s', icon: '✨' },
     ],
     Video: [
-        { id: 'kling-pro', name: 'Kling Pro', desc: "High quality video generation", time: '60s', icon: '🎬' },
+        { id: 'kling-video-o1', name: 'Kling Omni-Video', desc: '可灵 Omni-Video (O1) - 多模态视频生成', time: '60s', icon: '🎬' },
+        { id: 'volcengine-doubao-video', name: 'Doubao Seedance 1.5 Pro', desc: 'Doubao-Seedance 1.5 Pro 最新版 - 有声视频生成', time: '300s', icon: '🎬' },
+        { id: 'veo-3.1', name: 'Veo 3.1', desc: 'Google 最新 Veo 3.1 视频模型', time: '180s', icon: '🎬' },
+        { id: 'sora-2-pro', name: 'Sora 2', desc: 'OpenAI 最新 Sora 2 视频模型', time: '180s', icon: '🎬' },
+        { id: 'kling-v2-6', name: 'Kling V2.6', desc: '可灵 V2.6 - 文生视频（支持声音）', time: '300s', icon: '🎬' },
     ],
     '3D': [
-        { id: 'mesh-gen', name: 'MeshGen', desc: "3D model generation", time: '45s', icon: '📦' },
+        { id: 'volcengine-doubao-3d', name: 'Doubao Seed3D 1.0', desc: 'Doubao-Seed3D 1.0 最新版 - 图像转3D', time: '180s', icon: '📦' },
     ]
 }
 
 // Category chips with icon components
 const CATEGORIES = [
-    { id: 'gemini-2.5-flash-image', label: 'Gemini 3 Pro', icon: Star },
-    { id: 'design', label: 'Design', icon: Palette },
-    { id: 'branding', label: 'Branding', icon: Star },
-    { id: 'illustration', label: 'Illustration', icon: Paintbrush },
-    { id: 'ecommerce', label: 'E-Commerce', icon: ShoppingBag },
-    { id: 'video', label: 'Video', icon: Video },
+    { id: 'gemini-2.5-flash-image', label: 'Nano Banana Pro', icon: Banana },
+    { id: 'design', label: '设计', icon: Palette },
+    { id: 'branding', label: '品牌', icon: Star },
+    { id: 'illustration', label: '插画', icon: Paintbrush },
+    { id: 'ecommerce', label: '电商', icon: ShoppingBag },
+    { id: 'video', label: '视频', icon: Video },
 ]
 
 // Placeholder texts for typewriter effect
@@ -409,7 +417,6 @@ export default function HomePage() {
 
                                             {/* Model List - Scrollable */}
                                             <div className="p-2 flex-1 overflow-y-auto min-h-[0]">
-                                                <p className="text-xs font-medium text-gray-400 px-3 py-2 uppercase tracking-wide">{modelTab}</p>
                                                 <div className="flex flex-col gap-1">
                                                     {MODELS[modelTab].map((model) => (
                                                         <button
