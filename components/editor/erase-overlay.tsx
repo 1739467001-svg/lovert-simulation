@@ -183,13 +183,16 @@ export function EraseOverlay() {
             const mCtx = maskCanvas.getContext('2d')
 
             if (mCtx) {
-                mCtx.fillStyle = 'black'
+                // 1. Standard approach: Fill Black (Keep), Draw White (Erase)
+                // This ensures specific pixel values without relying on complex composite operations
+                mCtx.globalCompositeOperation = 'source-over'
+
+                // Fill background with solid black
+                mCtx.fillStyle = '#000000'
                 mCtx.fillRect(0, 0, width, height)
 
+                // Draw strokes (which are white) on top
                 mCtx.drawImage(strokeCanvasRef.current, 0, 0)
-                mCtx.globalCompositeOperation = 'source-in'
-                mCtx.fillStyle = 'white'
-                mCtx.fillRect(0, 0, width, height)
             }
 
             const maskData = maskCanvas.toDataURL('image/png')
@@ -209,13 +212,13 @@ export function EraseOverlay() {
         <>
             {/* Transparent blocker */}
             <div
-                className="fixed inset-0 z-40 bg-transparent"
+                className="fixed inset-0 z-[1000] bg-transparent"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => e.preventDefault()}
             />
 
             {/* Top Instruction Pill */}
-            <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-2 px-4 py-1.5 bg-white text-gray-900 rounded-[16px] shadow-[0_4px_12px_rgba(0,0,0,0.06)] border border-[#E8EBEF]">
+            <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[1002] flex items-center gap-2 px-4 py-1.5 bg-white text-gray-900 rounded-[16px] shadow-[0_4px_12px_rgba(0,0,0,0.06)] border border-[#E8EBEF]">
                 <span className="text-[13px] font-medium text-[#3A3F45]">在图片上绘制选区，</span>
                 <span className="px-2 py-1 bg-[#F7F8FA] rounded-[6px] border border-[#E1E5EA] shadow-[0_1px_0_rgba(0,0,0,0.03)] text-[10px] font-medium text-[#7D848E] font-mono leading-none">Option</span>
                 <span className="text-[13px] font-medium text-[#3A3F45]">擦除，</span>
@@ -225,7 +228,7 @@ export function EraseOverlay() {
 
             {/* Floating Toolbar */}
             <div
-                className="fixed z-[70] pointer-events-none"
+                className="fixed z-[1001] pointer-events-none"
                 style={{
                     left: screenX + screenWidth / 2,
                     top: screenY - 82,
@@ -297,7 +300,7 @@ export function EraseOverlay() {
 
             {/* File Row */}
             <div
-                className="fixed z-[60] pointer-events-none"
+                className="fixed z-[1001] pointer-events-none"
                 style={{
                     left: screenX,
                     top: screenY - 28,
@@ -315,7 +318,7 @@ export function EraseOverlay() {
 
             {/* Drawing Surface */}
             <div
-                className="fixed z-50 pointer-events-none"
+                className="fixed z-[1001] pointer-events-none"
                 style={{
                     left: screenX,
                     top: screenY,
@@ -361,7 +364,7 @@ export function EraseOverlay() {
 
             {/* Bottom Hint Pill */}
             <div
-                className="fixed z-[60] flex items-center gap-2 bg-white px-3.5 py-1.5 rounded-[14px] border border-[#E8EBEF] shadow-[0_4px_12px_rgba(0,0,0,0.06)] pointer-events-none"
+                className="fixed z-[1001] flex items-center gap-2 bg-white px-3.5 py-1.5 rounded-[14px] border border-[#E8EBEF] shadow-[0_4px_12px_rgba(0,0,0,0.06)] pointer-events-none"
                 style={{
                     left: screenX + screenWidth / 2,
                     top: screenY + screenHeight + 20,
