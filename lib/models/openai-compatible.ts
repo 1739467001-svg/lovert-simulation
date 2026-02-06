@@ -7,6 +7,7 @@ export interface OpenAICompatibleConfig {
     providerName?: string
     // 端点配置
     generateEndpoint?: string  // 默认: /v1/images/generations (标准OpenAI), Zaiwen用 /images/generations
+    chatEndpoint?: string      // 默认: /v1/chat/completions (标准OpenAI), Zaiwen用 /chat/completions
     // 异步轮询支持
     async?: boolean
     pollEndpoint?: string  // 默认: /images/fetch
@@ -22,6 +23,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     private apiKey: string
     private modelId: string
     private generateEndpoint: string
+    private chatEndpoint: string
     private async: boolean
     private pollEndpoint: string
     private pollInterval: number
@@ -34,6 +36,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
         this.modelId = config.modelId
         this.name = config.providerName || 'OpenAI Compatible'
         this.generateEndpoint = config.generateEndpoint || '/v1/images/generations'
+        this.chatEndpoint = config.chatEndpoint || '/v1/chat/completions'
         this.async = config.async || false
         this.pollEndpoint = config.pollEndpoint || '/images/fetch'
         this.pollInterval = config.pollInterval || 3000
@@ -255,10 +258,20 @@ export class OpenAICompatibleProvider implements ModelProvider {
                     }
                     console.log(`[${this.name}] Generation succeeded: ${url}`)
                     return url
-                } else if (status === 'FAILURE') {
+                } else if (status === 'FAILURE' || status === 'FAILED') {
                     console.error(`[${this.name}] Task failed, full response:`, JSON.stringify(result))
-                    const msg = result.info?.msg || result.info?.message || result.msg || result.message || result.error || 'Unknown error'
-                    throw new Error(`Task failed: ${msg}`)
+
+                    // Comprehensive error message parsing
+                    const errorMsg = result.info?.msg ||
+                        result.info?.message ||
+                        result.status?.msg ||
+                        result.status?.message ||
+                        result.msg ||
+                        result.message ||
+                        result.error ||
+                        (result.status?.code !== undefined ? `Error Code: ${result.status.code}` : 'Unknown error')
+
+                    throw new Error(`Task failed: ${errorMsg}`)
                 }
 
                 console.log(`[${this.name}] Task ${taskId} status: ${status} (${i + 1}/${attempts})`)
@@ -275,20 +288,20 @@ export class OpenAICompatibleProvider implements ModelProvider {
     }
 
     // Chat completion method for models that support it (like Gemini)
-    async chat(messages: Array<{ role: string; content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }>, options: { stream?: boolean } = {}): Promise<any> {
+    async chat(messages: Array<{ role: string; content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }>, options: { stream?: boolean; model?: string } = {}): Promise<any> {
         if (!this.apiKey) {
             throw new Error('OpenAI Compatible API key not configured')
         }
 
         try {
-            const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+            const response = await fetch(`${this.baseUrl}${this.chatEndpoint}`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${this.apiKey}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    model: this.modelId,
+                    model: options.model || this.modelId,
                     messages: messages,
                     stream: options.stream || false
                 })
@@ -706,15 +719,19 @@ export const createZaiwenProvider = () => {
         modelId: process.env.ZAIWEN_MODEL_ID || 'Seedream-4.0',
         providerName: 'Zaiwen AI',
         generateEndpoint: '/images/generations',  // Zaiwen 的 baseUrl 已包含 /api/v1/ai
+        chatEndpoint: '/chat/completions',
         async: true,
         pollEndpoint: '/images/fetch',
         modelMapping: {
             'zaiwen-nano-banana': 'Nano-Banana',
+            'zaiwen-nano-banana-pro': 'Nano-Banana-Pro',
             'zaiwen-seedream': 'Seedream-4.0',
             'zaiwen-flux': 'Flux-2-Pro',
+            'zaiwen-flux-turbo': 'Flux-2-Turbo',
             'veo-3.1': 'veo3.1',
             'sora-2-pro': 'Sora-2',
-            'veo-3.1-fast': 'Veo3.1-Fast'
+            'veo-3.1-fast': 'Veo3.1-Fast',
+            'midjourney': 'midjourney'
         }
     })
 }

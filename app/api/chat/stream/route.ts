@@ -1,15 +1,24 @@
 import { NextRequest } from 'next/server'
+import dns from 'dns'
+
+// CRITICAL: Force IPv4 as default at the very start of the route 
+// to ensure all fetch calls in this file prefer IPv4 to avoid ConnectTimeoutError.
+if (dns && dns.setDefaultResultOrder) {
+    dns.setDefaultResultOrder('ipv4first')
+}
+
 import { prisma } from '@/lib/prisma'
 import { AGENT_PERSONAS } from '@/lib/agent/personas-v3'
 import { detectSkill, generateSkillPrompt, LOVART_SKILLS } from '@/lib/skills/skill-definitions'
 import { VolcengineProvider } from '@/lib/models/volcengine'
-import { 
-  buildLanguageInstruction, 
-  buildIntentAnalysisPrompt,
-  buildImageAnalysisPrompt,
-  buildDesignPlanPrompt,
-  buildImageSummaryPrompt,
-  getUserLanguageName
+import { createZaiwenProvider } from '@/lib/models/openai-compatible'
+import {
+    buildLanguageInstruction,
+    buildIntentAnalysisPrompt,
+    buildImageAnalysisPrompt,
+    buildDesignPlanPrompt,
+    buildImageSummaryPrompt,
+    getUserLanguageName
 } from '@/lib/ai/prompts/helpers'
 import { Locale } from '@/lib/i18n/config'
 
@@ -181,9 +190,6 @@ export async function POST(request: NextRequest) {
                     understanding: '' // Start empty to prevent using placeholder as fallback reply
                 }
 
-                const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-
-                // 发送初步思考状态
                 const thinkingContent = hasImages
                     ? `我正在分析您上传的 ${images.length} 张图片${message ? `，并理解您的需求："${message}"` : '的设计风格'}`
                     : generatedImages.length > 0
@@ -218,49 +224,39 @@ export async function POST(request: NextRequest) {
                         currentContent.push({ type: 'text', text: entryPrompt })
                         structuralMessages.push({ role: 'user', content: currentContent })
 
-                        const visionResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                            method: 'POST',
-                            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                messages: structuralMessages,
-                                max_tokens: 800
-                            })
-                        })
+                        const zaiwen = createZaiwenProvider()
+                        const visionResult = await zaiwen.chat(structuralMessages, { model: 'gpt-4o' })
 
-                        if (visionResponse.ok) {
-                            const visionResult = await visionResponse.json()
-                            let content = visionResult.choices?.[0]?.message?.content
-                            if (content) {
-                                // 尝试从内容中提取 JSON
-                                const jsonMatch = content.match(/\{[\s\S]*\}/)
-                                if (jsonMatch) {
-                                    try {
-                                        const parsed = JSON.parse(jsonMatch[0])
-                                        analysis = { ...analysis, ...parsed }
-                                    } catch (e) {
-                                        console.warn('[StreamChat] Vision JSON parse failed')
-                                        analysis.understanding = content.substring(0, 500)
-                                    }
-                                } else {
-                                    // 如果没有 JSON，则将全文作为理解（可能是直接回复了文字）
+                        let content = visionResult.choices?.[0]?.message?.content
+                        if (content) {
+                            // 尝试从内容中提取 JSON
+                            const jsonMatch = content.match(/\{[\s\S]*\}/)
+                            if (jsonMatch) {
+                                try {
+                                    const parsed = JSON.parse(jsonMatch[0])
+                                    analysis = { ...analysis, ...parsed }
+                                } catch (e) {
+                                    console.warn('[StreamChat] Vision JSON parse failed')
                                     analysis.understanding = content.substring(0, 500)
-                                    // 如果内容看起来像对话（没有设计相关的词），尝试设为 general_chat
-                                    if (content.length > 5 && !content.includes('{')) {
-                                        analysis.type = 'general_chat'
-                                        analysis.reply = content
-                                    }
+                                }
+                            } else {
+                                // 如果没有 JSON，则将全文作为理解（可能是直接回复了文字）
+                                analysis.understanding = content.substring(0, 500)
+                                // 如果内容看起来像对话（没有设计相关的词），尝试设为 general_chat
+                                if (content.length > 5 && !content.includes('{')) {
+                                    analysis.type = 'general_chat'
+                                    analysis.reply = content
                                 }
                             }
                         }
                     } catch (e) {
-                        console.error('[StreamChat] Vision analysis error:', e)
+                        console.error('[StreamChat] Zaiwen Vision analysis error:', e)
                     }
                 } else {
                     try {
                         const cocoPersona = AGENT_PERSONAS.coco
                         const intentPrompt = buildIntentAnalysisPrompt(locale as Locale)
-                        
+
                         const messages = [
                             {
                                 role: 'system',
@@ -271,40 +267,30 @@ export async function POST(request: NextRequest) {
                         chatHistory.forEach(h => { messages.push({ role: h.role, content: h.content || '' }) })
                         messages.push({ role: 'user', content: effectiveMessage })
 
-                        const analysisResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
-                            method: 'POST',
-                            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
-                                input: { messages },
-                                parameters: { result_format: 'message' }
-                            })
-                        })
+                        const zaiwen = createZaiwenProvider()
+                        const result = await zaiwen.chat(messages, { model: 'gpt-4o' })
 
-                        if (analysisResponse.ok) {
-                            const result = await analysisResponse.json()
-                            const content = result.output?.choices?.[0]?.message?.content
-                            if (content) {
-                                const jsonMatch = content.match(/\{[\s\S]*\}/)
-                                if (jsonMatch) {
-                                    try {
-                                        analysis = { ...analysis, ...JSON.parse(jsonMatch[0]) }
-                                    } catch (e) {
-                                        console.warn('[StreamChat] Text JSON parse failed')
-                                        analysis.understanding = content.substring(0, 500)
-                                    }
-                                } else {
-                                    // 兜底：如果没返回 JSON 但返回了文字，尝试解析为闲聊
+                        const content = result.choices?.[0]?.message?.content
+                        if (content) {
+                            const jsonMatch = content.match(/\{[\s\S]*\}/)
+                            if (jsonMatch) {
+                                try {
+                                    analysis = { ...analysis, ...JSON.parse(jsonMatch[0]) }
+                                } catch (e) {
+                                    console.warn('[StreamChat] Text JSON parse failed')
                                     analysis.understanding = content.substring(0, 500)
-                                    if (content.length > 2) {
-                                        analysis.type = 'general_chat'
-                                        analysis.reply = content
-                                    }
+                                }
+                            } else {
+                                // 兜底：如果没返回 JSON 但返回了文字，尝试解析为闲聊
+                                analysis.understanding = content.substring(0, 500)
+                                if (content.length > 2) {
+                                    analysis.type = 'general_chat'
+                                    analysis.reply = content
                                 }
                             }
                         }
                     } catch (e) {
-                        console.error('[StreamChat] Text analysis error:', e)
+                        console.error('[StreamChat] Zaiwen Text analysis error:', e)
                     }
                 }
 
@@ -494,20 +480,11 @@ export async function POST(request: NextRequest) {
                 if (autoModelSelection) {
                     // 使用 AI 判断应该生成什么类型的内容
                     try {
-                        const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                        const analysisResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${apiKey}`,
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
-                                input: {
-                                    messages: [
-                                        {
-                                            role: 'system',
-                                            content: `你是一个智能助手，需要判断用户需求应该生成什么类型的内容。
+                        const zaiwen = createZaiwenProvider()
+                        const result = await zaiwen.chat([
+                            {
+                                role: 'system',
+                                content: `你是一个智能助手，需要判断用户需求应该生成什么类型的内容。
 
 返回 JSON 格式：
 {
@@ -519,27 +496,20 @@ export async function POST(request: NextRequest) {
 - image: 静态图片、海报、Logo、插画、设计稿等
 - video: 动画、视频、动态效果、故事板等
 - 3d: 3D模型、立体效果、产品建模等`
-                                        },
-                                        {
-                                            role: 'user',
-                                            content: effectiveMessage
-                                        }
-                                    ]
-                                },
-                                parameters: { result_format: 'message' }
-                            })
-                        })
+                            },
+                            {
+                                role: 'user',
+                                content: effectiveMessage
+                            }
+                        ], { model: 'gpt-4o' })
 
-                        if (analysisResponse.ok) {
-                            const result = await analysisResponse.json()
-                            const content = result.output?.choices?.[0]?.message?.content
-                            if (content) {
-                                const jsonMatch = content.match(/\{[\s\S]*\}/)
-                                if (jsonMatch) {
-                                    const parsed = JSON.parse(jsonMatch[0])
-                                    outputType = parsed.outputType || 'image'
-                                    console.log(`[AutoModel] Detected output type: ${outputType}, reason: ${parsed.reason}`)
-                                }
+                        const content = result.choices?.[0]?.message?.content
+                        if (content) {
+                            const jsonMatch = content.match(/\{[\s\S]*\}/)
+                            if (jsonMatch) {
+                                const parsed = JSON.parse(jsonMatch[0])
+                                outputType = parsed.outputType || 'image'
+                                console.log(`[AutoModel] Detected output type: ${outputType}, reason: ${parsed.reason}`)
                             }
                         }
                     } catch (e) {
@@ -608,8 +578,6 @@ export async function POST(request: NextRequest) {
                         }))
 
                         try {
-                            const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-
                             // 构建多模态消息
                             const visionContent: any[] = []
 
@@ -635,65 +603,52 @@ export async function POST(request: NextRequest) {
                                 text: analysisPrompt
                             })
 
-                            const analysisResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                                method: 'POST',
-                                headers: {
-                                    'Authorization': `Bearer ${apiKey}`,
-                                    'Content-Type': 'application/json'
-                                },
-                                body: JSON.stringify({
-                                    model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                    messages: [
-                                        {
-                                            role: 'user',
-                                            content: visionContent
-                                        }
-                                    ],
-                                    max_tokens: 1000
+                            const zaiwen = createZaiwenProvider()
+                            const result = await zaiwen.chat([
+                                {
+                                    role: 'user',
+                                    content: visionContent as any
+                                }
+                            ], { model: 'gpt-4o' })
+
+                            const analysisContent = result.choices?.[0]?.message?.content
+
+                            if (analysisContent) {
+                                // 显示图片分析结果
+                                controller.enqueue(sendEvent('step', {
+                                    step: 'understanding',
+                                    title: skillUsed && detectedSkill ? `${detectedSkill.icon} 专业分析` : '图片分析完成',
+                                    content: analysisContent
+                                }))
+
+                                // 保存分析结果
+                                await prisma.message.create({
+                                    data: {
+                                        projectId,
+                                        role: 'agent',
+                                        content: analysisContent,
+                                        type: 'reasoning',
+                                        metadata: JSON.stringify({
+                                            agent: 'lumen',
+                                            analysisType: 'image_analysis',
+                                            imageCount: images.length,
+                                            skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null
+                                        })
+                                    }
                                 })
-                            })
 
-                            if (analysisResponse.ok) {
-                                const result = await analysisResponse.json()
-                                const analysisContent = result.choices?.[0]?.message?.content
-
-                                if (analysisContent) {
-                                    // 显示图片分析结果
+                                // 如果分析中包含"需要确认"或"请告诉我"等关键词，暂停生成，等待用户回复
+                                if (analysisContent.includes('需要确认') || analysisContent.includes('请告诉我') || analysisContent.includes('请提供')) {
                                     controller.enqueue(sendEvent('step', {
-                                        step: 'understanding',
-                                        title: skillUsed && detectedSkill ? `${detectedSkill.icon} 专业分析` : '图片分析完成',
-                                        content: analysisContent
+                                        step: 'complete',
+                                        content: '我已经完成分析。请提供上述信息，我将为您创建专业的设计！',
+                                        title: '等待您的确认',
+                                        projectId: projectId
                                     }))
 
-                                    // 保存分析结果
-                                    await prisma.message.create({
-                                        data: {
-                                            projectId,
-                                            role: 'agent',
-                                            content: analysisContent,
-                                            type: 'reasoning',
-                                            metadata: JSON.stringify({
-                                                agent: 'lumen',
-                                                analysisType: 'image_analysis',
-                                                imageCount: images.length,
-                                                skillUsed: skillUsed && detectedSkill ? detectedSkill.id : null
-                                            })
-                                        }
-                                    })
-
-                                    // 如果分析中包含"需要确认"或"请告诉我"等关键词，暂停生成，等待用户回复
-                                    if (analysisContent.includes('需要确认') || analysisContent.includes('请告诉我') || analysisContent.includes('请提供')) {
-                                        controller.enqueue(sendEvent('step', {
-                                            step: 'complete',
-                                            content: '我已经完成分析。请提供上述信息，我将为您创建专业的设计！',
-                                            title: '等待您的确认',
-                                            projectId: projectId
-                                        }))
-
-                                        controller.enqueue(sendEvent('done', { success: true, projectId }))
-                                        controller.close()
-                                        return
-                                    }
+                                    controller.enqueue(sendEvent('done', { success: true, projectId }))
+                                    controller.close()
+                                    return
                                 }
                             }
                         } catch (e) {
@@ -716,9 +671,6 @@ export async function POST(request: NextRequest) {
                             : `我已理解您的需求，正在为您生成设计...`
 
                     try {
-                        const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                        
-                        // 使用国际化的设计计划提示词
                         const planPrompt = buildDesignPlanPrompt(
                             locale as Locale,
                             effectiveMessage,
@@ -726,39 +678,23 @@ export async function POST(request: NextRequest) {
                             skillUsed && detectedSkill ? detectedSkill.name : undefined,
                             skillUsed && detectedSkill ? detectedSkill.category : undefined
                         )
-                        
-                        const planResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${apiKey}`,
-                                'Content-Type': 'application/json'
+                        const zaiwen = createZaiwenProvider()
+                        const result = await zaiwen.chat([
+                            {
+                                role: 'system',
+                                content: planPrompt
                             },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
-                                input: {
-                                    messages: [
-                                        {
-                                            role: 'system',
-                                            content: planPrompt
-                                        },
-                                        {
-                                            role: 'user',
-                                            content: hasImages
-                                                ? `用户上传了图片并说："${effectiveMessage}"。请说明你将生成什么样的设计。`
-                                                : `用户需求："${effectiveMessage}"。请说明你将生成什么样的设计。`
-                                        }
-                                    ]
-                                },
-                                parameters: { result_format: 'message', max_tokens: 200 }
-                            })
-                        })
-
-                        if (planResponse.ok) {
-                            const result = await planResponse.json()
-                            const content = result.output?.choices?.[0]?.message?.content
-                            if (content) {
-                                designPlan = content
+                            {
+                                role: 'user',
+                                content: hasImages
+                                    ? `用户上传了图片并说："${effectiveMessage}"。请说明你将生成什么样的设计。`
+                                    : `用户需求："${effectiveMessage}"。请说明你将生成什么样的设计。`
                             }
+                        ], { model: 'gpt-4o' })
+
+                        const content = result.choices?.[0]?.message?.content
+                        if (content) {
+                            designPlan = content
                         }
                     } catch (e) {
                         console.error('[StreamChat] Design plan error:', e)
@@ -1252,27 +1188,18 @@ export async function POST(request: NextRequest) {
 
                         if (allImageUrls.length === 1 && !allVideoUrls.length && !allModelUrls.length) {
                             try {
-                                const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                                const summaryResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Authorization': `Bearer ${apiKey}`,
-                                        'Content-Type': 'application/json'
-                                    },
-                                    body: JSON.stringify({
-                                        model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                        messages: [
-                                            { role: 'system', content: `${languageInstruction}\n\n你是专业设计师，请简要分析生成的设计图（使用 ${userLanguage}）。` },
-                                            { role: 'user', content: [{ type: 'text', text: `请分析这张设计图，100字以内（使用 ${userLanguage}）。` }, { type: 'image_url', image_url: { url: allImageUrls[0] } }] }
-                                        ],
-                                        max_tokens: 300
-                                    })
-                                })
-                                if (summaryResponse.ok) {
-                                    const res = await summaryResponse.json()
-                                    if (res.choices?.[0]?.message?.content) summary = res.choices[0].message.content
+                                const zaiwen = createZaiwenProvider()
+                                const res = await zaiwen.chat([
+                                    { role: 'system', content: `${languageInstruction}\n\n你是专业设计师，请简要分析生成的设计图（使用 ${userLanguage}）。` },
+                                    { role: 'user', content: [{ type: 'text', text: `请分析这张设计图，100字以内（使用 ${userLanguage}）。` }, { type: 'image_url', image_url: { url: allImageUrls[0] } }] as any }
+                                ], { model: 'gpt-4o' })
+
+                                if (res.choices?.[0]?.message?.content) {
+                                    summary = res.choices[0].message.content
                                 }
-                            } catch (e) { console.error('Summary error', e) }
+                            } catch (e) {
+                                console.error('Summary error', e)
+                            }
                         }
                         if (!summary) summary = baseSummary
                     }
@@ -1399,44 +1326,33 @@ export async function POST(request: NextRequest) {
                         isLoading: true
                     }))
 
-                    const strategyResponse = await fetch(`${baseUrl}/api/v1/services/aigc/text-generation/generation`, {
-                        method: 'POST',
-                        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            model: process.env.ALIBABA_MODEL_TEXT || 'qwen-turbo',
-                            input: {
-                                messages: [
-                                    { role: 'system', content: `${persona.systemPrompt}\n\n${languageInstruction}\n\n请针对用户需求制定一个详细的设计策略。说明你将如何构思、运用哪些元素、色彩和布局。用2-3句话总结（使用 ${userLanguage}）。` },
-                                    { role: 'user', content: `用户需求: ${effectiveMessage}${hasImages ? '（参考了上传图片）' : ''}` }
-                                ]
-                            },
-                            parameters: { result_format: 'message', max_tokens: 400 }
-                        })
-                    })
+                    const zaiwen = createZaiwenProvider()
+                    const result = await zaiwen.chat([
+                        { role: 'system', content: `${persona.systemPrompt}\n\n${languageInstruction}\n\n请针对用户需求制定一个详细的设计策略。说明你将如何构思、运用哪些元素、色彩和布局。用2-3句话总结（使用 ${userLanguage}）。` },
+                        { role: 'user', content: `用户需求: ${effectiveMessage}${hasImages ? '（参考了上传图片）' : ''}` }
+                    ], { model: 'gpt-4o' })
 
-                    if (strategyResponse.ok) {
-                        const result = await strategyResponse.json()
-                        const content = result.output?.choices?.[0]?.message?.content
-                        if (content) {
-                            designStrategy = content
-                            controller.enqueue(sendEvent('step', {
-                                step: 'understanding',
-                                title: '设计策略',
-                                content: designStrategy
-                            }))
-
-                            // 保存策略消息
-                            await prisma.message.create({
-                                data: {
-                                    projectId,
-                                    role: 'agent',
-                                    content: designStrategy,
-                                    type: 'reasoning',
-                                    metadata: JSON.stringify({ agent: analysis.agent })
-                                }
-                            })
-                        }
+                    const content = result.choices?.[0]?.message?.content
+                    if (content) {
+                        designStrategy = content
                     }
+                    designStrategy = content
+                    controller.enqueue(sendEvent('step', {
+                        step: 'understanding',
+                        title: '设计策略',
+                        content: designStrategy
+                    }))
+
+                    // 保存策略消息
+                    await prisma.message.create({
+                        data: {
+                            projectId,
+                            role: 'agent',
+                            content: designStrategy,
+                            type: 'reasoning',
+                            metadata: JSON.stringify({ agent: analysis.agent })
+                        }
+                    })
                 } catch (e) {
                     console.error('[StreamChat] Strategy generation error:', e)
                 }
@@ -1681,51 +1597,36 @@ export async function POST(request: NextRequest) {
 
                 if (imageUrl && hasImages) {
                     try {
-                        const baseUrl = process.env.DASHSCOPE_API_URL || 'https://dashscope.aliyuncs.com'
-                        
+                        const zaiwen = createZaiwenProvider()
                         // 使用国际化的图片总结提示词
                         const summarySystemPrompt = buildImageSummaryPrompt(locale as Locale, analysis.category)
-                        
-                        const summaryResponse = await fetch(`${baseUrl}/compatible-mode/v1/chat/completions`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${apiKey}`,
-                                'Content-Type': 'application/json'
+
+                        const summaryResult = await zaiwen.chat([
+                            {
+                                role: 'system',
+                                content: summarySystemPrompt
                             },
-                            body: JSON.stringify({
-                                model: process.env.ALIBABA_MODEL_VISION || 'qwen-vl-max',
-                                messages: [
+                            {
+                                role: 'user',
+                                content: [
                                     {
-                                        role: 'system',
-                                        content: summarySystemPrompt
+                                        type: 'image_url',
+                                        image_url: { url: imageUrl }
                                     },
                                     {
-                                        role: 'user',
-                                        content: [
-                                            {
-                                                type: 'image_url',
-                                                image_url: { url: imageUrl }
-                                            },
-                                            {
-                                                type: 'text',
-                                                text: `请用1-2句话总结这张${analysis.category}的设计特点和风格（使用 ${userLanguage}）。格式：完成！我已经为您设计了一张...的${analysis.category}。这张${analysis.category}具有以下特点：...`
-                                            }
-                                        ]
+                                        type: 'text',
+                                        text: `请用1-2句话总结这张${analysis.category}的设计特点和风格（使用 ${userLanguage}）。格式：完成！我已经为您设计了一张...的${analysis.category}。这张${analysis.category}具有以下特点：...`
                                     }
-                                ],
-                                max_tokens: 300
-                            })
-                        })
-
-                        if (summaryResponse.ok) {
-                            const summaryResult = await summaryResponse.json()
-                            const summaryContent = summaryResult.choices?.[0]?.message?.content
-                            if (summaryContent) {
-                                imageSummary = summaryContent
+                                ] as any
                             }
+                        ], { model: 'gpt-4o' })
+
+                        const summaryContent = summaryResult.choices?.[0]?.message?.content
+                        if (summaryContent) {
+                            imageSummary = summaryContent
                         }
                     } catch (e) {
-                        console.error('[StreamChat] Image summary error:', e)
+                        console.error('[StreamChat] Zaiwen Image summary error:', e)
                     }
                 }
 

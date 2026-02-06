@@ -1,5 +1,13 @@
 import { PrismaClient } from '@prisma/client'
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
+import dns from 'dns'
+
+// Force IPv4 as default to avoid connection issues (ECONNRESET/Timeout) 
+// especially when behind certain proxies or IPv6-only environments.
+// We put this in prisma.ts because it's imported by almost all routes.
+if (dns && dns.setDefaultResultOrder) {
+    dns.setDefaultResultOrder('ipv4first')
+}
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient }
 
