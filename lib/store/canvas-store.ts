@@ -353,9 +353,13 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
         if (layerId) {
             const layer = state.layers.find(l => l.id === layerId);
             if (layer && layer.width && layer.height) {
-                // 🔥 使用相对比例值 (0-1)，而不是绝对像素值
-                relX = (x - layer.x) / layer.width;
-                relY = (y - layer.y) / layer.height;
+                const scaledWidth = layer.width * (layer.scaleX || 1);
+                const scaledHeight = layer.height * (layer.scaleY || 1);
+                if (scaledWidth > 0 && scaledHeight > 0) {
+                    // 🔥 使用相对比例值 (0-1)，而不是绝对像素值
+                    relX = (x - layer.x) / scaledWidth;
+                    relY = (y - layer.y) / scaledHeight;
+                }
             }
         }
 
@@ -1581,4 +1585,3 @@ declare global {
 export const useCanvasStore = typeof window !== 'undefined' && process.env.NODE_ENV === 'development'
     ? (window.__CANVAS_STORE_CACHE_V3__ ??= createCanvasStore())
     : createCanvasStore()
-

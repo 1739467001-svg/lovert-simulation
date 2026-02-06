@@ -2794,9 +2794,11 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 // Sync with layer position if sticky
                 if (marker.layerId && marker.relX !== undefined && marker.relY !== undefined) {
                     const layer = layers.find(l => l.id === marker.layerId);
-                    if (layer) {
-                        x = layer.x + marker.relX;
-                        y = layer.y + marker.relY;
+                    if (layer && layer.width && layer.height) {
+                        const scaledWidth = layer.width * (layer.scaleX || 1);
+                        const scaledHeight = layer.height * (layer.scaleY || 1);
+                        x = layer.x + marker.relX * scaledWidth;
+                        y = layer.y + marker.relY * scaledHeight;
                     }
                 }
 
