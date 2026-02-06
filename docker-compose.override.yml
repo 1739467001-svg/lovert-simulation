@@ -1,0 +1,16 @@
+# Docker Compose Override for Local Development
+# This file is automatically loaded by docker-compose
+# Use this to override settings for development only
+
+services:
+  app:
+    environment:
+      - NODE_ENV=development
+    volumes:
+      # Mount source code for hot reload
+      - ./app:/app/app
+      - ./components:/app/components
+      - ./lib:/app/lib
+      - ./public:/app/public
+      - ./prisma:/app/prisma
+    command: npm run dev

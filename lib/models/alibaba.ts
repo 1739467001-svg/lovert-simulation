@@ -251,8 +251,12 @@ export class AlibabaProvider implements ModelProvider {
             }
         }
 
-        // If it's an external URL (e.g. storage.googleapis.com) that Alibaba might struggle to download
+        // If it's an external URL, prefer direct use to avoid proxy failures in some environments.
         if (url.startsWith('http')) {
+            const forceProxy = process.env.ALIBABA_FORCE_OSS_PROXY === '1';
+            if (!forceProxy) {
+                return url;
+            }
             try {
                 console.log(`[AlibabaProvider] Proxying external image through OSS: ${url}`);
                 const response = await fetch(url);

@@ -1258,11 +1258,33 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
 
         try {
             console.log(`[Store] generativeFill for layer ${id}, prompt: "${prompt}"`)
+
+            let imageUrl = layer.src
+            if (typeof window !== 'undefined' && imageUrl && !imageUrl.startsWith('data:')) {
+                try {
+                    const fetchUrl = imageUrl.startsWith('http')
+                        ? `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`
+                        : imageUrl
+                    const res = await fetch(fetchUrl)
+                    if (res.ok) {
+                        const blob = await res.blob()
+                        imageUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader()
+                            reader.onloadend = () => resolve(String(reader.result))
+                            reader.onerror = reject
+                            reader.readAsDataURL(blob)
+                        })
+                    }
+                } catch (e) {
+                    console.warn('[Store] Failed to convert image to data URL, using original src')
+                }
+            }
+
             const response = await fetch('/api/erase', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    imageUrl: layer.src,
+                    imageUrl,
                     maskData,
                     prompt
                 })

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
 import {
     MoreHorizontal,
@@ -411,13 +411,245 @@ function ContextButton({ icon: Icon, label, onClick, iconOnly, badge, isActive }
 
 // Quick Edit Tab Button - Shown below the selection
 export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: number }) {
-    const { layers, selectedIds, generativeFill, setIsQuickEditing, isExpanding } = useCanvasStore()
+    const { layers, selectedIds, markers, generativeFill, updateLayer, setIsQuickEditing, isExpanding } = useCanvasStore()
     const [isEditing, setIsEditing] = useState(false)
     const [inputValue, setInputValue] = useState("")
     const [isGenerating, setIsGenerating] = useState(false)
-
     const selectedLayer = layers.find(l => selectedIds.includes(l.id))
     const isBusy = selectedLayer?.genStatus === 'generating' || isGenerating
+
+    const shouldAutoDetectQr = (text: string) => {
+        return /二维码|QR\s*码|QRCode|QR code|qr code|qr/i.test(text)
+    }
+
+    const shouldSkipAutoMask = (text: string) => {
+        return /整体|全图|全局|风格|调色|色调|色彩|色温|氛围|质感|锐化|模糊|清晰度|对比度|亮度|饱和度/i.test(text)
+    }
+
+    const getImageUrl = (src?: string) => {
+        if (!src || typeof src !== 'string') return ''
+        if (src.startsWith('http')) {
+            return `/api/image-proxy?url=${encodeURIComponent(src)}`
+        }
+        return src
+    }
+
+    const ensureDataUrl = async (src: string) => {
+        if (src.startsWith('data:')) return src
+        const fetchUrl = src.startsWith('http') ? `/api/image-proxy?url=${encodeURIComponent(src)}` : src
+        const res = await fetch(fetchUrl)
+        if (!res.ok) return src
+        const blob = await res.blob()
+        return await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onloadend = () => resolve(String(reader.result))
+            reader.onerror = reject
+            reader.readAsDataURL(blob)
+        })
+    }
+
+    const parseReplaceIntent = (text: string) => {
+        const cleaned = text
+            .replace(/标记\d+[^改换替]*?(处|位置|地方)/g, '')
+            .replace(/[，,]/g, ' ')
+            .replace(/标记[一二三四五六七八九十]/g, '')
+            .replace(/的二维码去掉/g, '')
+            .replace(/二维码去掉/g, '')
+            .replace(/去掉二维码/g, '')
+            .replace(/的二维码删除/g, '')
+            .replace(/二维码删除/g, '')
+            .replace(/去掉二维码/g, '')
+            .replace(/的二维码移除/g, '')
+            .replace(/二维码移除/g, '')
+            .replace(/去掉二维码/g, '')
+            .replace(/的字体/g, '')
+            .replace(/的文字/g, '')
+            .replace(/字体/g, '')
+            .replace(/文字/g, '')
+            .trim()
+
+        const match = cleaned.match(/把(.+?)(改成|改为|换成|替换为|替换成)(.+)/)
+        if (!match) return null
+        const original = match[1]?.trim()
+        const replacement = match[3]?.trim()
+        if (!original || !replacement) return null
+        return { original, replacement }
+    }
+
+    const parseMarkerTasks = (text: string) => {
+        const tasks: Array<{ markerNumber: number; instruction: string }> = []
+        const pattern = /标记\s*(\d+)/g
+        const matches = [...text.matchAll(pattern)]
+        if (matches.length === 0) return tasks
+
+        for (let i = 0; i < matches.length; i += 1) {
+            const match = matches[i]
+            const markerNumber = Number(match[1])
+            const start = match.index ?? 0
+            const end = i < matches.length - 1 ? (matches[i + 1].index ?? text.length) : text.length
+            let segment = text.slice(start, end)
+            segment = segment.replace(pattern, '').trim()
+            segment = segment.replace(/^(处|位置|地方|区域|的)\s*/g, '').trim()
+            segment = segment.replace(/^[，,。；;\s]+/g, '').trim()
+            if (segment) tasks.push({ markerNumber, instruction: segment })
+        }
+
+        return tasks
+    }
+
+    const isRemoveIntent = (text: string) => {
+        return /去掉|删除|移除|清除|擦掉|抹掉/i.test(text)
+    }
+
+    const isQrIntent = (text: string) => {
+        return /二维码|QR\s*码|QRCode|QR code|qr code|qr/i.test(text)
+    }
+
+    const editTextInPlace = async (layerId: string, src: string, originalText: string, newText: string, maskImage?: string) => {
+        updateLayer(layerId, { genStatus: 'generating' as const })
+        try {
+            const imageUrl = await ensureDataUrl(src)
+            const response = await fetch('/api/edit-text', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    imageUrl,
+                    originalText,
+                    newText,
+                    maskImage
+                })
+            })
+            const data = await response.json()
+            if (data.success && data.url) {
+                updateLayer(layerId, { src: data.url, genStatus: 'idle' as const })
+                return data.url as string
+            } else {
+                updateLayer(layerId, { genStatus: 'idle' as const })
+                return null
+            }
+        } catch (err) {
+            console.error('[QuickEdit] edit-text failed:', err)
+            updateLayer(layerId, { genStatus: 'idle' as const })
+            return null
+        }
+    }
+
+    const inpaintInPlace = async (layerId: string, src: string, maskData: string, prompt: string) => {
+        updateLayer(layerId, { genStatus: 'generating' as const })
+        try {
+            const imageUrl = await ensureDataUrl(src)
+            const response = await fetch('/api/erase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    imageUrl,
+                    maskData,
+                    prompt
+                })
+            })
+            const data = await response.json()
+            if (data?.url) {
+                updateLayer(layerId, { src: data.url, genStatus: 'idle' as const })
+                return data.url as string
+            }
+            updateLayer(layerId, { genStatus: 'idle' as const })
+            return null
+        } catch (err) {
+            console.error('[QuickEdit] inpaint failed:', err)
+            updateLayer(layerId, { genStatus: 'idle' as const })
+            return null
+        }
+    }
+
+    const buildMarkerMask = (w: number, h: number, relX: number, relY: number) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return null
+        ctx.fillStyle = 'black'
+        ctx.fillRect(0, 0, w, h)
+        const cx = Math.max(0, Math.min(w, relX * w))
+        const cy = Math.max(0, Math.min(h, relY * h))
+        const radius = Math.max(12, Math.min(w, h) * 0.14)
+        ctx.fillStyle = 'white'
+        ctx.beginPath()
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+        ctx.fill()
+        return canvas.toDataURL('image/png')
+    }
+
+    const detectQrBoxes = async (src: string, w: number, h: number) => {
+        const BarcodeDetectorCtor = (window as any).BarcodeDetector
+        if (!BarcodeDetectorCtor) return []
+
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        img.src = getImageUrl(src)
+        await img.decode()
+
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return []
+        ctx.drawImage(img, 0, 0, w, h)
+
+        const detector = new BarcodeDetectorCtor({ formats: ['qr_code'] })
+        return await detector.detect(canvas)
+    }
+
+    const detectQrBoxesServer = async (src: string, w: number, h: number) => {
+        const response = await fetch('/api/qr-detect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                imageUrl: src,
+                targetWidth: Math.round(w),
+                targetHeight: Math.round(h)
+            })
+        })
+        const data = await response.json()
+        return data?.boxes || []
+    }
+
+    const detectAutoMaskBoxes = async (src: string, w: number, h: number, instruction: string) => {
+        const response = await fetch('/api/auto-mask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                imageUrl: src,
+                instruction,
+                targetWidth: Math.round(w),
+                targetHeight: Math.round(h)
+            })
+        })
+        const data = await response.json()
+        return {
+            boxes: data?.boxes || [],
+            polygons: data?.polygons || []
+        }
+    }
+
+    const editImageInPlace = async (layerId: string, src: string, prompt: string) => {
+        updateLayer(layerId, { genStatus: 'generating' as const })
+        try {
+            const response = await fetch('/api/edit-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ imageUrls: [src], prompt })
+            })
+            const data = await response.json()
+            if (data?.url) {
+                updateLayer(layerId, { src: data.url, genStatus: 'idle' as const })
+            } else {
+                updateLayer(layerId, { genStatus: 'idle' as const })
+            }
+        } catch (err) {
+            console.error('[QuickEdit] edit-image failed:', err)
+            updateLayer(layerId, { genStatus: 'idle' as const })
+        }
+    }
 
     const handleQuickEdit = async () => {
         if (!inputValue.trim() || !selectedLayer) return
@@ -425,19 +657,200 @@ export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: nu
         setIsGenerating(true)
         setIsQuickEditing(true)
         try {
-            // Generate full mask (white = edit entire area)
-            const width = selectedLayer.width || 512
-            const height = selectedLayer.height || 512
+            // Build mask: prefer marker-based small region; fallback to full image
+            const layerWidth = selectedLayer.width || 512
+            const layerHeight = selectedLayer.height || 512
             const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
+            canvas.width = layerWidth
+            canvas.height = layerHeight
             const ctx = canvas.getContext('2d')
 
             if (ctx) {
-                ctx.fillStyle = 'white'
-                ctx.fillRect(0, 0, width, height)
-                const maskData = canvas.toDataURL('image/png')
+                // Default: no edit area (black)
+                ctx.fillStyle = 'black'
+                ctx.fillRect(0, 0, layerWidth, layerHeight)
 
+                const layerMarkers = markers
+                    .filter(m => m.layerId === selectedLayer.id)
+                    .sort((a, b) => a.number - b.number)
+                const lastMarker = layerMarkers[layerMarkers.length - 1]
+
+                // No marker: always use full-image edit (no mask)
+                if (!lastMarker || lastMarker.relX === undefined || lastMarker.relY === undefined) {
+                    if (selectedLayer.src) {
+                        await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                        setIsGenerating(false)
+                        setIsQuickEditing(false)
+                        return
+                    }
+                }
+
+                if (lastMarker && lastMarker.relX !== undefined && lastMarker.relY !== undefined) {
+                    // Multi-marker multi-task: split by "标记N"
+                    const markerTasks = parseMarkerTasks(inputValue)
+                    if (markerTasks.length > 0 && selectedLayer.src) {
+                        let currentSrc = selectedLayer.src
+                        for (const task of markerTasks) {
+                            const marker = markers.find(m => m.number === task.markerNumber && m.layerId === selectedLayer.id)
+                            if (!marker || marker.relX === undefined || marker.relY === undefined) continue
+
+                            const maskData = buildMarkerMask(layerWidth, layerHeight, marker.relX, marker.relY)
+                            if (!maskData) continue
+
+                            const replaceIntent = parseReplaceIntent(task.instruction)
+                            if (replaceIntent) {
+                                const nextUrl = await editTextInPlace(
+                                    selectedLayer.id,
+                                    currentSrc,
+                                    replaceIntent.original,
+                                    replaceIntent.replacement,
+                                    maskData
+                                )
+                                if (nextUrl) currentSrc = nextUrl
+                                continue
+                            }
+
+                            if (isQrIntent(task.instruction) && isRemoveIntent(task.instruction)) {
+                                const nextUrl = await inpaintInPlace(
+                                    selectedLayer.id,
+                                    currentSrc,
+                                    maskData,
+                                    '删除选中区域的二维码，用周围背景自然填充'
+                                )
+                                if (nextUrl) currentSrc = nextUrl
+                                continue
+                            }
+
+                            const nextUrl = await inpaintInPlace(
+                                selectedLayer.id,
+                                currentSrc,
+                                maskData,
+                                task.instruction
+                            )
+                            if (nextUrl) currentSrc = nextUrl
+                        }
+
+                        setIsGenerating(false)
+                        setIsQuickEditing(false)
+                        return
+                    }
+
+                    // Single-marker fallback
+                    const maskData = buildMarkerMask(layerWidth, layerHeight, lastMarker.relX, lastMarker.relY)
+                    if (!maskData) return
+                    const replaceIntent = parseReplaceIntent(inputValue)
+                    if (replaceIntent && selectedLayer.src) {
+                        await editTextInPlace(
+                            selectedLayer.id,
+                            selectedLayer.src,
+                            replaceIntent.original,
+                            replaceIntent.replacement,
+                            maskData
+                        )
+                        setIsGenerating(false)
+                        setIsQuickEditing(false)
+                        return
+                    }
+
+                    ctx.fillStyle = 'white'
+                    ctx.drawImage(await (async () => {
+                        const img = new Image()
+                        img.src = maskData
+                        await img.decode()
+                        return img
+                    })(), 0, 0)
+                } else if (selectedLayer.src && shouldAutoDetectQr(inputValue)) {
+                    try {
+                        let qrBoxes = await detectQrBoxes(selectedLayer.src, layerWidth, layerHeight)
+                        if (!qrBoxes || qrBoxes.length === 0) {
+                            qrBoxes = await detectQrBoxesServer(selectedLayer.src, layerWidth, layerHeight)
+                        }
+                        if (qrBoxes.length > 0) {
+                            ctx.fillStyle = 'white'
+                            qrBoxes.forEach((box: any) => {
+                                const padding = Math.max(6, Math.min(layerWidth, layerHeight) * 0.02)
+                                const bx = box.boundingBox?.x ?? box.x ?? 0
+                                const by = box.boundingBox?.y ?? box.y ?? 0
+                                const bw = box.boundingBox?.width ?? box.width ?? 0
+                                const bh = box.boundingBox?.height ?? box.height ?? 0
+                                const x = Math.max(0, bx - padding)
+                                const y = Math.max(0, by - padding)
+                                const w = Math.min(layerWidth - x, bw + padding * 2)
+                                const h = Math.min(layerHeight - y, bh + padding * 2)
+                                ctx.fillRect(x, y, w, h)
+                            })
+                        } else {
+                            if (selectedLayer.src) {
+                                await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                                setIsGenerating(false)
+                                setIsQuickEditing(false)
+                                return
+                            }
+                        }
+                    } catch (err) {
+                        console.warn('[QuickEdit] QR detect failed, fallback to full mask', err)
+                        if (selectedLayer.src) {
+                            await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                            setIsGenerating(false)
+                            setIsQuickEditing(false)
+                            return
+                        }
+                    }
+                } else {
+                    if (selectedLayer.src && !shouldSkipAutoMask(inputValue)) {
+                        try {
+                            const result = await detectAutoMaskBoxes(selectedLayer.src, layerWidth, layerHeight, inputValue)
+                            const polygons = result.polygons || []
+                            const boxes = result.boxes || []
+                            if (polygons.length > 0 || boxes.length > 0) {
+                                ctx.fillStyle = 'white'
+                                polygons.forEach((poly: any) => {
+                                    if (!Array.isArray(poly) || poly.length < 3) return
+                                    ctx.beginPath()
+                                    ctx.moveTo(poly[0].x, poly[0].y)
+                                    for (let i = 1; i < poly.length; i += 1) {
+                                        ctx.lineTo(poly[i].x, poly[i].y)
+                                    }
+                                    ctx.closePath()
+                                    ctx.fill()
+                                })
+                                boxes.forEach((box: any) => {
+                                    const bx = box.x ?? 0
+                                    const by = box.y ?? 0
+                                    const bw = box.width ?? 0
+                                    const bh = box.height ?? 0
+                                    if (bw <= 0 || bh <= 0) return
+                                    const padding = Math.max(6, Math.min(layerWidth, layerHeight) * 0.02)
+                                    const x = Math.max(0, bx - padding)
+                                    const y = Math.max(0, by - padding)
+                                    const w = Math.min(layerWidth - x, bw + padding * 2)
+                                    const h = Math.min(layerHeight - y, bh + padding * 2)
+                                    ctx.fillRect(x, y, w, h)
+                                })
+                            } else {
+                                await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                                setIsGenerating(false)
+                                setIsQuickEditing(false)
+                                return
+                            }
+                        } catch (err) {
+                            console.warn('[QuickEdit] Auto mask failed, fallback to full mask', err)
+                            await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                            setIsGenerating(false)
+                            setIsQuickEditing(false)
+                            return
+                        }
+                    } else {
+                        if (selectedLayer.src) {
+                            await editImageInPlace(selectedLayer.id, selectedLayer.src, inputValue)
+                            setIsGenerating(false)
+                            setIsQuickEditing(false)
+                            return
+                        }
+                    }
+                }
+
+                const maskData = canvas.toDataURL('image/png')
                 await generativeFill(selectedLayer.id, maskData, inputValue)
             }
 
@@ -502,6 +915,28 @@ export function QuickEditTab({ x, y, width }: { x: number, y: number, width?: nu
                     data-quick-edit-panel
                     className="bg-white rounded-3xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] border border-gray-100 overflow-hidden"
                 >
+                    {markers.length > 0 && (
+                        <div className="px-4 pt-3 flex flex-wrap gap-2">
+                            {markers.map((marker) => (
+                                <button
+                                    key={marker.id}
+                                    type="button"
+                                    className="inline-flex items-center gap-1 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1 text-[12px] text-orange-700 hover:bg-orange-100"
+                                    onClick={() => {
+                                        const token = `标记${marker.number} `
+                                        setInputValue((prev) => (prev ? `${prev} ${token}` : token))
+                                    }}
+                                >
+                                    <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center">
+                                        {marker.number}
+                                    </span>
+                                    <span className="max-w-[140px] truncate">
+                                        {marker.description || '标记区域'}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     <textarea
                         value={inputValue}
                         onChange={(e) => setInputValue(e.target.value)}
