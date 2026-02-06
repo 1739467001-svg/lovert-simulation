@@ -80,9 +80,10 @@ interface ContextToolbarProps {
     screenWidth?: number
     screenHeight?: number
     screenX?: number
+    screenY?: number
 }
 
-export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, screenWidth }: ContextToolbarProps) {
+export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, screenWidth, screenHeight, screenX, screenY }: ContextToolbarProps) {
     const [isAIEditDialogOpen, setIsAIEditDialogOpen] = useState(false)
     const [isUpscaleDialogOpen, setIsUpscaleDialogOpen] = useState(false)
     const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
@@ -103,240 +104,257 @@ export function ContextToolbar({ x, y, layerName, layerWidth, layerHeight, scree
         }
     }
 
+    const containerLeft = screenX ?? (x - (screenWidth || 0) / 2)
+    const containerTop = screenY ?? y
+    const containerWidth = screenWidth ?? 0
+    const containerHeight = screenHeight ?? 0
+    // Place meta pills just above the image, and keep toolbar clearly above them
+    const metaOffsetY = -26
+    const toolbarOffsetY = metaOffsetY - 60
+
     return (
         <>
-            {/* Top-left: icon only (no filename) */}
+            {/* Image-attached UI (top labels + toolbar) */}
             {!isUpscaleDialogOpen && !isExpanding && (
                 <div
-                    className="absolute flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm"
+                    className="absolute pointer-events-none"
                     style={{
-                        top: y - 32,
-                        left: x - (screenWidth ? screenWidth / 2 : 120) + 12,
+                        left: containerLeft,
+                        top: containerTop,
+                        width: containerWidth || undefined,
+                        height: containerHeight || undefined
                     }}
                 >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span className="font-medium text-[11px]">
-                        {isInMockupMode ? 'Mockup' : (isVideo ? '视频' : '图片')}
-                    </span>
-                </div>
-            )}
+                    {/* Top-left: icon only (no filename) */}
+                    <div
+                        className="absolute flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm pointer-events-none"
+                        style={{
+                            top: metaOffsetY,
+                            left: 12,
+                        }}
+                    >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span className="font-medium text-[11px]">
+                            {isInMockupMode ? 'Mockup' : (isVideo ? '视频' : '图片')}
+                        </span>
+                    </div>
 
-            {/* Top-right: dimensions */}
-            {!isUpscaleDialogOpen && !isExpanding && layerWidth && layerHeight && (
-                <div
-                    className="absolute text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm"
-                    style={{
-                        top: y - 32,
-                        left: x + (screenWidth ? screenWidth / 2 : 120) - 12,
-                        transform: 'translateX(-100%)',
-                    }}
-                >
-                    <span className="font-medium text-[11px]">{Math.round(layerWidth)} × {Math.round(layerHeight)}</span>
-                </div>
-            )}
+                    {/* Top-right: dimensions */}
+                    {layerWidth && layerHeight && (
+                        <div
+                            className="absolute text-xs text-gray-600 whitespace-nowrap z-40 animate-in fade-in slide-in-from-bottom-1 duration-200 bg-white/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-sm pointer-events-none"
+                            style={{
+                                top: metaOffsetY,
+                                right: 12,
+                            }}
+                        >
+                            <span className="font-medium text-[11px]">{Math.round(layerWidth)} × {Math.round(layerHeight)}</span>
+                        </div>
+                    )}
 
-            {/* Main Toolbar */}
-            {!isUpscaleDialogOpen && !isExpanding && (
-                <div
-                    className="absolute bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.12)] border border-gray-100/50 px-1.5 py-1.5 flex items-center gap-0 z-[100] animate-in fade-in slide-in-from-bottom-2 duration-200"
-                    style={{ top: y - 96, left: x, transform: 'translateX(-50%)' }}
-                >
-                    {isInMockupMode ? (
-                        // Mockup 模式：只显示 Mock up 和 栅格化
-                        <>
-                            <ContextButton
-                                icon={MockupIcon}
-                                label="Mock up"
-                                onClick={() => {
-                                    // 已经在 Mockup 模式，不做任何操作
-                                }}
-                            />
-                            <ContextButton
-                                icon={() => (
-                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <rect x="3" y="3" width="18" height="18" rx="2" />
-                                        <path d="M3 9h18" />
-                                        <path d="M9 21V9" />
-                                    </svg>
-                                )}
-                                label="栅格化"
-                                onClick={() => {
-                                    const {
-                                        setMockupState,
-                                        setMockupTargetId,
-                                        setMockupElements,
-                                        setMockupAppliedLayerId,
-                                        setMockupDesignId,
-                                        mockupAppliedLayerId,
-                                        mockupDesignId,
-                                        layers,
-                                        updateLayer
-                                    } = useCanvasStore.getState()
-
-                                    // 如果已经应用了 Mockup，恢复原始图像
-                                    if (mockupAppliedLayerId) {
-                                        const appliedLayer = layers.find(l => l.id === mockupAppliedLayerId)
-                                        if (appliedLayer && appliedLayer.mockupOriginalSrc) {
-                                            console.log('[Mockup] Restoring original image')
-                                            updateLayer(mockupAppliedLayerId, {
-                                                src: appliedLayer.mockupOriginalSrc,
-                                                mockupOriginalSrc: undefined
-                                            })
-                                        }
-
-                                        // 显示设计图层
-                                        if (mockupDesignId) {
-                                            updateLayer(mockupDesignId, { visible: true })
-                                        }
-                                    }
-
-                                    // 退出 Mockup 模式
-                                    setMockupState('idle')
-                                    setMockupTargetId(null)
-                                    setMockupElements([])
-                                    setMockupAppliedLayerId(null)
-                                    setMockupDesignId(null)
-                                    console.log('[Mockup] Exited Mockup mode and restored original image')
-                                }}
-                            />
-                        </>
-                    ) : (
-                        // 正常模式：显示所有工具
-                        <>
-                            {/* Merge Layers (Multiple Selection) */}
-                            {selectedIds.length > 1 && (
-                                <ContextButton
-                                    icon={Merge}
-                                    label="合并图层"
-                                    onClick={() => {
-                                        const { mergeLayers } = useCanvasStore.getState()
-                                        mergeLayers(selectedIds)
-                                    }}
-                                />
-                            )}
-
-                            {/* 放大 */}
-                            <ContextButton
-                                icon={HDIcon}
-                                label={isVideo ? "高清放大" : "放大"}
-                                onClick={() => setIsUpscaleDialogOpen(true)}
-                            />
-
-                            {/* 移除背景 */}
-                            <ContextButton icon={RemoveBgIcon} label="移除背景" onClick={handleRemoveBg} />
-
-                            {/* Image-specific AI tools */}
-                            {!isVideo && (
+                    {/* Main Toolbar */}
+                    <div className="absolute left-1/2 flex justify-center" style={{ top: toolbarOffsetY, transform: 'translateX(-50%)' }}>
+                        <div
+                            className="bg-white rounded-[18px] shadow-[0_8px_24px_rgba(0,0,0,0.12)] border border-[#E2E5EA] px-2.5 py-1.5 flex items-center gap-0.5 z-[120] pointer-events-auto animate-in fade-in slide-in-from-bottom-2 duration-200 w-max"
+                        >
+                            {isInMockupMode ? (
+                                // Mockup 模式：只显示 Mock up 和 栅格化
                                 <>
-                                    {/* AI 编辑 */}
-                                    <ContextButton
-                                        icon={() => <Sparkles className="w-[18px] h-[18px]" strokeWidth={2} />}
-                                        label="AI 编辑"
-                                        onClick={() => setIsAIEditDialogOpen(true)}
-                                    />
-
-                                    {/* Mockup 按钮 */}
                                     <ContextButton
                                         icon={MockupIcon}
-                                        label="Mockup"
-                                        onClick={async () => {
-                                            if (selectedIds.length > 0) {
-                                                const {
-                                                    setMockupTargetId,
-                                                    setMockupState,
-                                                    loadMockupElements,
-                                                    updateLayer,
-                                                    layers,
-                                                    setMockupDepthData,
-                                                    mockupAppliedLayerId,
-                                                    applyMockup,
-                                                    mockupDesignId
-                                                } = useCanvasStore.getState()
+                                        label="Mock up"
+                                        onClick={() => {
+                                            // 已经在 Mockup 模式，不做任何操作
+                                        }}
+                                    />
+                                    <ContextButton
+                                        icon={() => (
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <rect x="3" y="3" width="18" height="18" rx="2" />
+                                                <path d="M3 9h18" />
+                                                <path d="M9 21V9" />
+                                            </svg>
+                                        )}
+                                        label="栅格化"
+                                        onClick={() => {
+                                            const {
+                                                setMockupState,
+                                                setMockupTargetId,
+                                                setMockupElements,
+                                                setMockupAppliedLayerId,
+                                                setMockupDesignId,
+                                                mockupAppliedLayerId,
+                                                mockupDesignId,
+                                                layers,
+                                                updateLayer
+                                            } = useCanvasStore.getState()
 
-                                                // 如果已经应用了 Mockup，点击"Mock up"按钮触发 AI 生成
-                                                if (mockupAppliedLayerId && mockupDesignId) {
-                                                    console.log('[Mockup] Triggering AI generation...')
-                                                    setMockupState('processing')
-                                                    updateLayer(mockupAppliedLayerId, { genStatus: 'generating' })
-
-                                                    // 调用 AI 生成 API
-                                                    await applyMockup(mockupDesignId, mockupAppliedLayerId)
-
-                                                    updateLayer(mockupAppliedLayerId, { genStatus: 'idle' })
-                                                    return
+                                            // 如果已经应用了 Mockup，恢复原始图像
+                                            if (mockupAppliedLayerId) {
+                                                const appliedLayer = layers.find(l => l.id === mockupAppliedLayerId)
+                                                if (appliedLayer && appliedLayer.mockupOriginalSrc) {
+                                                    console.log('[Mockup] Restoring original image')
+                                                    updateLayer(mockupAppliedLayerId, {
+                                                        src: appliedLayer.mockupOriginalSrc,
+                                                        mockupOriginalSrc: undefined
+                                                    })
                                                 }
 
-                                                // 首次点击：设置为 ready 状态，显示"拖动设计图到图片上"
-                                                setMockupTargetId(selectedIds[0])
-                                                setMockupState('ready')
-                                                updateLayer(selectedIds[0], { genStatus: 'idle' })
-
-                                                // 后台加载元素检测（不阻塞 UI）
-                                                loadMockupElements(selectedIds[0]).catch(err => {
-                                                    console.warn('[Mockup] Element detection failed:', err)
-                                                })
+                                                // 显示设计图层
+                                                if (mockupDesignId) {
+                                                    updateLayer(mockupDesignId, { visible: true })
+                                                }
                                             }
+
+                                            // 退出 Mockup 模式
+                                            setMockupState('idle')
+                                            setMockupTargetId(null)
+                                            setMockupElements([])
+                                            setMockupAppliedLayerId(null)
+                                            setMockupDesignId(null)
+                                            console.log('[Mockup] Exited Mockup mode and restored original image')
                                         }}
                                     />
+                                </>
+                            ) : (
+                                // 正常模式：显示所有工具
+                                <>
+                                    {/* Merge Layers (Multiple Selection) */}
+                                    {selectedIds.length > 1 && (
+                                        <ContextButton
+                                            icon={Merge}
+                                            label="合并图层"
+                                            onClick={() => {
+                                                const { mergeLayers } = useCanvasStore.getState()
+                                                mergeLayers(selectedIds)
+                                            }}
+                                        />
+                                    )}
 
-                                    {/* 擦除 */}
+                                    {/* 放大 */}
                                     <ContextButton
-                                        icon={EraseIcon}
-                                        label="擦除"
+                                        icon={HDIcon}
+                                        label={isVideo ? "高清放大" : "放大"}
+                                        onClick={() => setIsUpscaleDialogOpen(true)}
+                                    />
+
+                                    {/* 移除背景 */}
+                                    <ContextButton icon={RemoveBgIcon} label="移除背景" onClick={handleRemoveBg} />
+
+                                    {/* Image-specific AI tools */}
+                                    {!isVideo && (
+                                        <>
+                                            {/* AI 编辑 */}
+                                            <ContextButton
+                                                icon={() => <Sparkles className="w-[18px] h-[18px]" strokeWidth={2} />}
+                                                label="AI 编辑"
+                                                onClick={() => setIsAIEditDialogOpen(true)}
+                                            />
+
+                                            {/* Mockup 按钮 */}
+                                            <ContextButton
+                                                icon={MockupIcon}
+                                                label="Mockup"
+                                                onClick={async () => {
+                                                    if (selectedIds.length > 0) {
+                                                        const {
+                                                            setMockupTargetId,
+                                                            setMockupState,
+                                                            loadMockupElements,
+                                                            updateLayer,
+                                                            layers,
+                                                            setMockupDepthData,
+                                                            mockupAppliedLayerId,
+                                                            applyMockup,
+                                                            mockupDesignId
+                                                        } = useCanvasStore.getState()
+
+                                                        // 如果已经应用了 Mockup，点击"Mock up"按钮触发 AI 生成
+                                                        if (mockupAppliedLayerId && mockupDesignId) {
+                                                            console.log('[Mockup] Triggering AI generation...')
+                                                            setMockupState('processing')
+                                                            updateLayer(mockupAppliedLayerId, { genStatus: 'generating' })
+
+                                                            // 调用 AI 生成 API
+                                                            await applyMockup(mockupDesignId, mockupAppliedLayerId)
+
+                                                            updateLayer(mockupAppliedLayerId, { genStatus: 'idle' })
+                                                            return
+                                                        }
+
+                                                        // 首次点击：设置为 ready 状态，显示"拖动设计图到图片上"
+                                                        setMockupTargetId(selectedIds[0])
+                                                        setMockupState('ready')
+                                                        updateLayer(selectedIds[0], { genStatus: 'idle' })
+
+                                                        // 后台加载元素检测（不阻塞 UI）
+                                                        loadMockupElements(selectedIds[0]).catch(err => {
+                                                            console.warn('[Mockup] Element detection failed:', err)
+                                                        })
+                                                    }
+                                                }}
+                                            />
+
+                                            {/* 擦除 */}
+                                            <ContextButton
+                                                icon={EraseIcon}
+                                                label="擦除"
+                                                onClick={() => {
+                                                    const { setIsErasing } = useCanvasStore.getState()
+                                                    setIsErasing(true)
+                                                }}
+                                            />
+
+                                            {/* 编辑元素 */}
+                                            <ContextButton
+                                                icon={EditElementIcon}
+                                                label="编辑元素"
+                                                badge="New"
+                                                onClick={() => {
+                                                    const { explodeLayer } = useCanvasStore.getState()
+                                                    if (selectedIds[0]) {
+                                                        explodeLayer(selectedIds[0])
+                                                    }
+                                                }}
+                                            />
+
+                                            {/* 编辑文字 */}
+                                            <ContextButton
+                                                icon={EditTextIcon}
+                                                label="编辑文字"
+                                                isActive={isTextEditing}
+                                                onClick={() => {
+                                                    const { setIsTextEditing } = useCanvasStore.getState()
+                                                    // Toggle state
+                                                    setIsTextEditing(!isTextEditing)
+                                                }}
+                                            />
+
+                                            <ContextButton
+                                                icon={ExpandIcon}
+                                                label="扩展"
+                                                onClick={() => setIsExpanding(true)}
+                                            />
+                                        </>
+                                    )}
+
+                                    {/* 更多 */}
+                                    <ContextButton icon={() => <MoreHorizontal className="w-[18px] h-[18px]" strokeWidth={2} />} label="更多" iconOnly />
+
+                                    {/* 下载 */}
+                                    <ContextButton
+                                        icon={() => <Download className="w-[18px] h-[18px]" strokeWidth={2} />}
+                                        label="下载"
+                                        iconOnly
                                         onClick={() => {
-                                            const { setIsErasing } = useCanvasStore.getState()
-                                            setIsErasing(true)
+                                            const { setTriggerDownload } = useCanvasStore.getState()
+                                            setTriggerDownload()
                                         }}
-                                    />
-
-                                    {/* 编辑元素 */}
-                                    <ContextButton
-                                        icon={EditElementIcon}
-                                        label="编辑元素"
-                                        badge="New"
-                                        onClick={() => {
-                                            const { explodeLayer } = useCanvasStore.getState()
-                                            if (selectedIds[0]) {
-                                                explodeLayer(selectedIds[0])
-                                            }
-                                        }}
-                                    />
-
-                                    {/* 编辑文字 */}
-                                    <ContextButton
-                                        icon={EditTextIcon}
-                                        label="编辑文字"
-                                        isActive={isTextEditing}
-                                        onClick={() => {
-                                            const { setIsTextEditing } = useCanvasStore.getState()
-                                            // Toggle state
-                                            setIsTextEditing(!isTextEditing)
-                                        }}
-                                    />
-
-                                    <ContextButton
-                                        icon={ExpandIcon}
-                                        label="扩展"
-                                        onClick={() => setIsExpanding(true)}
                                     />
                                 </>
                             )}
-
-                            {/* 更多 */}
-                            <ContextButton icon={() => <MoreHorizontal className="w-[18px] h-[18px]" strokeWidth={2} />} label="更多" iconOnly />
-
-                            {/* 下载 */}
-                            <ContextButton
-                                icon={() => <Download className="w-[18px] h-[18px]" strokeWidth={2} />}
-                                label="下载"
-                                iconOnly
-                                onClick={() => {
-                                    const { setTriggerDownload } = useCanvasStore.getState()
-                                    setTriggerDownload()
-                                }}
-                            />
-                        </>
-                    )}
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -372,20 +390,20 @@ function ContextButton({ icon: Icon, label, onClick, iconOnly, badge, isActive }
     return (
         <button
             onClick={onClick}
-            className={`relative flex flex-col items-center justify-center gap-0.5 hover:bg-gray-50 rounded-lg transition-all duration-150 group ${iconOnly ? 'px-2 py-1.5' : 'px-2 py-1 min-w-[48px]'} ${isActive ? 'text-blue-600 bg-blue-50 hover:bg-blue-100 hover:text-blue-700' : 'text-gray-700 hover:text-gray-900'}
+            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-[10px] transition-all duration-150 group ${iconOnly ? 'px-2.5 py-1.5' : 'px-2.5 py-1 min-w-[56px]'} ${isActive ? 'text-[#2563EB] bg-[#EEF4FF] hover:bg-[#E6F0FF]' : 'text-[#3A3F45] hover:bg-[#F5F6F8]'}
                 }`}
             title={label}
         >
             <div className="relative flex items-center justify-center">
                 <Icon />
                 {badge && (
-                    <span className="absolute -top-0.5 -right-2.5 text-[7px] font-bold text-red-500 whitespace-nowrap">
+                    <span className="absolute -top-1 -right-2.5 text-[8px] font-semibold text-[#2F76FF] whitespace-nowrap bg-white px-1 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)] border border-[#D9E4FF]">
                         {badge}
                     </span>
                 )}
             </div>
             {!iconOnly && (
-                <span className="text-[9px] font-medium leading-tight whitespace-nowrap">{label}</span>
+                <span className="text-[10px] font-medium leading-tight whitespace-nowrap">{label}</span>
             )}
         </button>
     )

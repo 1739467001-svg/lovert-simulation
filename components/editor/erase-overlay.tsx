@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useCanvasStore } from "@/lib/store/canvas-store"
-import { Button } from "@/components/ui/button"
-import { Loader2, Eraser, RotateCcw } from "lucide-react"
+import { Eraser, RotateCcw, PenTool, Image as ImageIcon } from "lucide-react"
+
+const BRUSH_MIN = 8
+const BRUSH_MAX = 90
 
 export function EraseOverlay() {
     const {
@@ -16,74 +18,83 @@ export function EraseOverlay() {
         eraseArea
     } = useCanvasStore()
 
-    // Canvas Refs
-    const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
     const strokeCanvasRef = useRef<HTMLCanvasElement>(null)
 
-    // State
     const [isDrawing, setIsDrawing] = useState(false)
-    const [brushSize, setBrushSize] = useState(30)
+    const [brushSize, setBrushSize] = useState(28)
     const [isProcessing, setIsProcessing] = useState(false)
+    const [hasStroke, setHasStroke] = useState(false)
+    const [cursorPos, setCursorPos] = useState<{ x: number, y: number } | null>(null)
+    const [isSubtracting, setIsSubtracting] = useState(false)
     const lastPos = useRef<{ x: number, y: number } | null>(null)
 
-    // Get selected layer image
     const selectedLayer = layers.find(l => selectedIds.includes(l.id))
 
     useEffect(() => {
-        if (!isErasing || !selectedLayer || !overlayCanvasRef.current || !strokeCanvasRef.current) return
+        if (!isErasing || !selectedLayer || !strokeCanvasRef.current) return
 
-        // Setup canvases
         const width = selectedLayer.width || 0
         const height = selectedLayer.height || 0
 
-        const setupCanvas = (canvas: HTMLCanvasElement) => {
-            canvas.width = width
-            canvas.height = height
-            const ctx = canvas.getContext('2d')
-            if (ctx) {
-                ctx.lineCap = 'round'
-                ctx.lineJoin = 'round'
-            }
+        const canvas = strokeCanvasRef.current
+        canvas.width = width
+        canvas.height = height
+
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+            ctx.lineCap = 'round'
+            ctx.lineJoin = 'round'
         }
 
-        setupCanvas(overlayCanvasRef.current)
-        setupCanvas(strokeCanvasRef.current)
+        setIsDrawing(false)
+        setHasStroke(false)
+        setCursorPos(null)
+        setIsSubtracting(false)
+        lastPos.current = null
+    }, [isErasing, selectedLayer?.id])
 
-        // Draw current strokes if any (not implemented yet for history, but good structure)
-    }, [isErasing, selectedLayer])
+    useEffect(() => {
+        if (!isErasing) return
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsErasing(false)
+            if (e.key === 'Alt') setIsSubtracting(true)
+        }
+        const handleKeyUp = (e: KeyboardEvent) => {
+            if (e.key === 'Alt') setIsSubtracting(false)
+        }
+
+        window.addEventListener('keydown', handleKeyDown)
+        window.addEventListener('keyup', handleKeyUp)
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown)
+            window.removeEventListener('keyup', handleKeyUp)
+        }
+    }, [isErasing, setIsErasing])
 
     if (!isErasing || !selectedLayer || selectedLayer.type !== 'image') return null
 
-    // Calculated position on screen to overlay exactly on top of the image
-    // Note: This overlay is placed inside the Stage container or absolute positioned on top
-    // We'll calculate absolute screen position
     const screenX = (selectedLayer.x * zoom) + stagePos.x
     const screenY = (selectedLayer.y * zoom) + stagePos.y
     const screenWidth = (selectedLayer.width || 0) * zoom
     const screenHeight = (selectedLayer.height || 0) * zoom
 
-    const handleStart = (e: React.MouseEvent | React.TouchEvent) => {
-        setIsDrawing(true)
-        const pos = getPos(e)
-        lastPos.current = pos
+    const displayWidth = Math.round((selectedLayer.width || 0) * (selectedLayer.scaleX || 1))
+    const displayHeight = Math.round((selectedLayer.height || 0) * (selectedLayer.scaleY || 1))
 
-        // Draw initial dot
-        draw(pos)
+    let layerName = (selectedLayer as any)?.name || ''
+    if (!layerName && selectedLayer?.src) {
+        try {
+            const url = new URL(selectedLayer.src)
+            const pathParts = url.pathname.split('/')
+            layerName = pathParts[pathParts.length - 1] || selectedLayer.type
+        } catch {
+            layerName = selectedLayer.type || 'Image'
+        }
     }
+    if (!layerName) layerName = selectedLayer.type || 'Layer'
 
-    const handleMove = (e: React.MouseEvent | React.TouchEvent) => {
-        if (!isDrawing) return
-        const pos = getPos(e)
-        draw(pos)
-        lastPos.current = pos
-    }
-
-    const handleEnd = () => {
-        setIsDrawing(false)
-        lastPos.current = null
-    }
-
-    const getPos = (e: React.MouseEvent | React.TouchEvent) => {
+    const getCanvasPos = (e: React.MouseEvent | React.TouchEvent) => {
         const canvas = strokeCanvasRef.current
         if (!canvas) return { x: 0, y: 0 }
 
@@ -91,7 +102,6 @@ export function EraseOverlay() {
         const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
         const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY
 
-        // Map screen coordinates back to internal canvas resolution
         const scaleX = canvas.width / rect.width
         const scaleY = canvas.height / rect.height
 
@@ -101,35 +111,70 @@ export function EraseOverlay() {
         }
     }
 
+    const updateCursor = (e: React.MouseEvent | React.TouchEvent) => {
+        const canvas = strokeCanvasRef.current
+        if (!canvas) return
+        const rect = canvas.getBoundingClientRect()
+        const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
+        const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY
+        setCursorPos({ x: clientX - rect.left, y: clientY - rect.top })
+    }
+
     const draw = (pos: { x: number, y: number }) => {
         const ctx = strokeCanvasRef.current?.getContext('2d')
         if (!ctx || !lastPos.current) return
 
-        ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)' // Visible red mask
         ctx.lineWidth = brushSize
-        ctx.globalCompositeOperation = 'source-over'
+        if (isSubtracting) {
+            ctx.globalCompositeOperation = 'destination-out'
+            ctx.strokeStyle = 'rgba(0, 0, 0, 1)'
+        } else {
+            ctx.globalCompositeOperation = 'source-over'
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+        }
 
         ctx.beginPath()
         ctx.moveTo(lastPos.current.x, lastPos.current.y)
         ctx.lineTo(pos.x, pos.y)
         ctx.stroke()
+        setHasStroke(true)
+    }
+
+    const handleStart = (e: React.MouseEvent | React.TouchEvent) => {
+        e.preventDefault()
+        setIsDrawing(true)
+        updateCursor(e)
+        const pos = getCanvasPos(e)
+        lastPos.current = pos
+        draw(pos)
+    }
+
+    const handleMove = (e: React.MouseEvent | React.TouchEvent) => {
+        updateCursor(e)
+        if (!isDrawing) return
+        const pos = getCanvasPos(e)
+        draw(pos)
+        lastPos.current = pos
+    }
+
+    const handleEnd = () => {
+        setIsDrawing(false)
+        lastPos.current = null
     }
 
     const handleClear = () => {
         const ctx = strokeCanvasRef.current?.getContext('2d')
         if (ctx && strokeCanvasRef.current) {
             ctx.clearRect(0, 0, strokeCanvasRef.current.width, strokeCanvasRef.current.height)
+            setHasStroke(false)
         }
     }
 
     const handleApply = async () => {
-        if (!strokeCanvasRef.current) return
+        if (!strokeCanvasRef.current || !hasStroke) return
 
         setIsProcessing(true)
         try {
-            // Convert stroke canvas to base64 mask
-            // We need a binary mask (white draws, black background) for Inpainting usually
-            // Or sometimes alpha channel. Let's create a dedicated mask canvas.
             const width = selectedLayer.width || 0
             const height = selectedLayer.height || 0
             const maskCanvas = document.createElement('canvas')
@@ -138,13 +183,10 @@ export function EraseOverlay() {
             const mCtx = maskCanvas.getContext('2d')
 
             if (mCtx) {
-                // Fill black (keep)
                 mCtx.fillStyle = 'black'
                 mCtx.fillRect(0, 0, width, height)
 
-                // Draw white strokes (remove)
                 mCtx.drawImage(strokeCanvasRef.current, 0, 0)
-                // Use composite operation to turn the semi-transparent red strokes into solid white
                 mCtx.globalCompositeOperation = 'source-in'
                 mCtx.fillStyle = 'white'
                 mCtx.fillRect(0, 0, width, height)
@@ -160,12 +202,118 @@ export function EraseOverlay() {
         }
     }
 
+    const sliderValue = (brushSize - BRUSH_MIN) / (BRUSH_MAX - BRUSH_MIN)
+    const displayBrushSize = brushSize * zoom
+
     return (
         <>
-            {/* Backdrop to block interaction with other elements */}
-            <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm cursor-crosshair" onClick={() => { }} />
+            {/* Transparent blocker */}
+            <div
+                className="fixed inset-0 z-40 bg-transparent"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => e.preventDefault()}
+            />
 
-            {/* Editing Container */}
+            {/* Top Instruction Pill */}
+            <div className="fixed top-10 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-2 px-4 py-1.5 bg-white text-gray-900 rounded-[16px] shadow-[0_4px_12px_rgba(0,0,0,0.06)] border border-[#E8EBEF]">
+                <span className="text-[13px] font-medium text-[#3A3F45]">在图片上绘制选区，</span>
+                <span className="px-2 py-1 bg-[#F7F8FA] rounded-[6px] border border-[#E1E5EA] shadow-[0_1px_0_rgba(0,0,0,0.03)] text-[10px] font-medium text-[#7D848E] font-mono leading-none">Option</span>
+                <span className="text-[13px] font-medium text-[#3A3F45]">擦除，</span>
+                <span className="px-2 py-1 bg-[#F7F8FA] rounded-[6px] border border-[#E1E5EA] shadow-[0_1px_0_rgba(0,0,0,0.03)] text-[10px] font-medium text-[#7D848E] font-mono leading-none">Esc</span>
+                <span className="text-[13px] font-medium text-[#3A3F45]">退出</span>
+            </div>
+
+            {/* Floating Toolbar */}
+            <div
+                className="fixed z-[70] pointer-events-none"
+                style={{
+                    left: screenX + screenWidth / 2,
+                    top: screenY - 82,
+                    transform: 'translateX(-50%)'
+                }}
+            >
+                <div className="flex items-center gap-2 p-1.5 bg-white rounded-[16px] shadow-[0_8px_20px_rgba(0,0,0,0.1)] border border-[#E3E6EB] pointer-events-auto">
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-[12px]">
+                        <Eraser className="w-[16px] h-[16px] text-[#3A3F45]" strokeWidth={2} />
+                        <span className="text-[13px] font-medium text-[#3A3F45]">擦除</span>
+                    </div>
+
+                    <div className="w-px h-6 bg-[#ECEFF3]" />
+
+                    <button
+                        onClick={() => setIsSubtracting(v => !v)}
+                        className={`w-9 h-9 flex items-center justify-center rounded-[10px] border transition-colors ${isSubtracting
+                            ? 'bg-[#EAF1FF] border-[#BFD6FF] text-[#3A3F45]'
+                            : 'bg-[#F4F5F7] border-[#E1E5EA] text-[#4B5158]'
+                            }`}
+                        aria-pressed={isSubtracting}
+                        title="Option"
+                    >
+                        <PenTool className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                    </button>
+
+                    <div className="px-1">
+                        <div className="relative w-[160px] h-6 flex items-center">
+                            <div className="w-full h-[4px] rounded-full bg-[#E7E9ED]" />
+                            <div
+                                className="absolute left-0 h-[4px] rounded-full bg-[#9CBFFF]"
+                                style={{ width: `${sliderValue * 100}%` }}
+                            />
+                            <div
+                                className="absolute top-1/2 h-[14px] w-[14px] rounded-full bg-white border-2 border-[#9CBFFF] shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
+                                style={{ left: `${sliderValue * 100}%`, transform: 'translate(-50%, -50%)' }}
+                            />
+                            <input
+                                type="range"
+                                min={BRUSH_MIN}
+                                max={BRUSH_MAX}
+                                value={brushSize}
+                                onChange={(e) => setBrushSize(parseInt(e.target.value))}
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            />
+                        </div>
+                    </div>
+
+                    <button
+                        onClick={handleClear}
+                        className="w-9 h-9 flex items-center justify-center rounded-[10px] border border-transparent text-[#B0B6BE] hover:text-[#4B5158] hover:bg-[#F5F6F8] transition-colors"
+                        title="清除"
+                    >
+                        <RotateCcw className="w-[18px] h-[18px]" strokeWidth={2} />
+                    </button>
+
+                    <button
+                        onClick={handleApply}
+                        disabled={isProcessing || !hasStroke}
+                        className={`px-4 py-2 rounded-[12px] text-[13px] font-medium transition-colors ${isProcessing || !hasStroke
+                            ? 'bg-[#C5CAD1] text-white/90'
+                            : 'bg-[#2F3339] text-white hover:bg-[#262A31]'
+                            }`}
+                    >
+                        擦除
+                    </button>
+                </div>
+            </div>
+
+            {/* File Row */}
+            <div
+                className="fixed z-[60] pointer-events-none"
+                style={{
+                    left: screenX,
+                    top: screenY - 28,
+                    width: screenWidth
+                }}
+            >
+                <div className="flex items-center justify-between px-1 text-[12px] text-[#9AA0A6]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        <ImageIcon className="w-4 h-4 text-[#9AA0A6]" />
+                        <span className="truncate max-w-[65%]">{layerName}</span>
+                    </div>
+                    <span className="shrink-0">{displayWidth} × {displayHeight}</span>
+                </div>
+            </div>
+
+            {/* Drawing Surface */}
             <div
                 className="fixed z-50 pointer-events-none"
                 style={{
@@ -175,67 +323,55 @@ export function EraseOverlay() {
                     height: screenHeight,
                 }}
             >
-                {/* Drawing Surface */}
-                <div className="relative w-full h-full pointer-events-auto shadow-2xl ring-2 ring-blue-500">
-                    {/* Base Image Copy for reference (optional, or just rely on transparency) */}
-                    {/* Stroke Canvas */}
-                    <canvas
-                        ref={strokeCanvasRef}
-                        className="absolute inset-0 w-full h-full touch-none"
-                        onMouseDown={handleStart}
-                        onMouseMove={handleMove}
-                        onMouseUp={handleEnd}
-                        onMouseLeave={handleEnd}
-                        onTouchStart={handleStart}
-                        onTouchMove={handleMove}
-                        onTouchEnd={handleEnd}
-                    />
+                <div className="absolute inset-0 border border-[#D7DADF] rounded-[2px]">
+                    <div className="absolute -top-2 -left-2 w-3.5 h-3.5 bg-white border border-[#D7DADF] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)]" />
+                    <div className="absolute -top-2 -right-2 w-3.5 h-3.5 bg-white border border-[#D7DADF] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)]" />
+                    <div className="absolute -bottom-2 -left-2 w-3.5 h-3.5 bg-white border border-[#D7DADF] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)]" />
+                    <div className="absolute -bottom-2 -right-2 w-3.5 h-3.5 bg-white border border-[#D7DADF] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.08)]" />
                 </div>
+
+                <canvas
+                    ref={strokeCanvasRef}
+                    className="absolute inset-0 w-full h-full touch-none cursor-none pointer-events-auto"
+                    onMouseDown={handleStart}
+                    onMouseMove={handleMove}
+                    onMouseUp={handleEnd}
+                    onMouseLeave={() => {
+                        handleEnd()
+                        setCursorPos(null)
+                    }}
+                    onTouchStart={handleStart}
+                    onTouchMove={handleMove}
+                    onTouchEnd={handleEnd}
+                />
+
+                {cursorPos && (
+                    <div
+                        className="absolute rounded-full border border-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.08)] bg-white/10 pointer-events-none"
+                        style={{
+                            width: `${displayBrushSize}px`,
+                            height: `${displayBrushSize}px`,
+                            left: `${cursorPos.x}px`,
+                            top: `${cursorPos.y}px`,
+                            transform: 'translate(-50%, -50%)'
+                        }}
+                    />
+                )}
             </div>
 
-            {/* Controls Toolbar */}
-            <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-zinc-900 border border-zinc-800 p-4 rounded-xl shadow-2xl">
-                <div className="flex items-center gap-3 border-r border-zinc-700 pr-4">
-                    <span className="text-white text-sm font-medium">Brush Size</span>
-                    <input
-                        type="range"
-                        min="5"
-                        max="100"
-                        value={brushSize}
-                        onChange={(e) => setBrushSize(parseInt(e.target.value))}
-                        className="w-32 h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                    />
-                    <span className="text-zinc-400 text-xs w-6">{brushSize}px</span>
+            {/* Bottom Hint Pill */}
+            <div
+                className="fixed z-[60] flex items-center gap-2 bg-white px-3.5 py-1.5 rounded-[14px] border border-[#E8EBEF] shadow-[0_4px_12px_rgba(0,0,0,0.06)] pointer-events-none"
+                style={{
+                    left: screenX + screenWidth / 2,
+                    top: screenY + screenHeight + 20,
+                    transform: 'translateX(-50%)'
+                }}
+            >
+                <span className="text-[12px] font-medium text-[#3A3F45]">快捷编辑</span>
+                <div className="px-2 py-0.5 bg-[#F7F8FA] rounded-[6px] border border-[#E1E5EA] shadow-[0_1px_0_rgba(0,0,0,0.03)]">
+                    <span className="text-[10px] font-medium text-[#7D848E] font-mono leading-none">Tab</span>
                 </div>
-
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleClear}
-                    className="text-zinc-400 hover:text-white hover:bg-zinc-800"
-                    title="Clear Mask"
-                >
-                    <RotateCcw className="w-5 h-5" />
-                </Button>
-
-                <div className="h-6 w-px bg-zinc-700" />
-
-                <Button
-                    variant="ghost"
-                    onClick={() => setIsErasing(false)}
-                    className="text-white hover:bg-zinc-800"
-                >
-                    Cancel
-                </Button>
-
-                <Button
-                    onClick={handleApply}
-                    disabled={isProcessing}
-                    className="bg-blue-600 hover:bg-blue-700 text-white min-w-[100px]"
-                >
-                    {isProcessing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Eraser className="w-4 h-4 mr-2" />}
-                    Erase
-                </Button>
             </div>
         </>
     )

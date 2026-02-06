@@ -1243,7 +1243,43 @@ const createCanvasStore = () => create<CanvasState>((set, get) => ({
     },
 
     generativeFill: async (id, maskData, prompt) => {
-        console.log('generativeFill placeholder')
+        const layer = get().layers.find(l => l.id === id)
+        if (!layer || layer.type !== 'image' || !layer.src) return
+
+        set((state) => ({
+            layers: state.layers.map(l => l.id === id ? { ...l, genStatus: 'generating' as const } : l)
+        }))
+
+        try {
+            console.log(`[Store] generativeFill for layer ${id}, prompt: "${prompt}"`)
+            const response = await fetch('/api/erase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    imageUrl: layer.src,
+                    maskData,
+                    prompt
+                })
+            })
+
+            const data = await response.json()
+            if (data.url) {
+                console.log(`[Store] generativeFill success: ${data.url}`)
+                set((state) => ({
+                    layers: state.layers.map(l => l.id === id ? { ...l, src: data.url, genStatus: 'idle' as const } : l)
+                }))
+            } else {
+                console.error('[Store] generativeFill failed: No URL in response')
+                set((state) => ({
+                    layers: state.layers.map(l => l.id === id ? { ...l, genStatus: 'idle' as const } : l)
+                }))
+            }
+        } catch (error) {
+            console.error('[Store] generativeFill error:', error)
+            set((state) => ({
+                layers: state.layers.map(l => l.id === id ? { ...l, genStatus: 'idle' as const } : l)
+            }))
+        }
     },
 
     editText: async (id, originalText, newText, maskImage) => {

@@ -83,11 +83,16 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
 
     if (!layer) return null
 
+    const layerWidth = layer.width || 0
+    const layerHeight = layer.height || 0
+
     // 计算屏幕坐标（考虑缩放和平移）
+    const scaleX = layer.scaleX || 1
+    const scaleY = layer.scaleY || 1
     const screenX = layer.x * zoom + stagePos.x
     const screenY = layer.y * zoom + stagePos.y
-    const screenWidth = (layer.width || 0) * zoom
-    const screenHeight = (layer.height || 0) * zoom
+    const screenWidth = (layer.width || 0) * scaleX * zoom
+    const screenHeight = (layer.height || 0) * scaleY * zoom
 
     // 计算弹窗位置，确保不超出卡片右边界
     const calculatePopupPosition = (buttonRect: DOMRect, popupWidth: number) => {
@@ -104,6 +109,46 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
 
         return { top: buttonRect.top, left }
     }
+
+    const applyVideoRatio = (ratio: (typeof ASPECT_RATIOS)[number]) => {
+        const currentWidth = layer.width || 0
+        const currentHeight = layer.height || 0
+        const nextX = layer.x + (currentWidth - ratio.width) / 2
+        const nextY = layer.y + (currentHeight - ratio.height) / 2
+        updateLayer(layerId, {
+            width: ratio.width,
+            height: ratio.height,
+            x: nextX,
+            y: nextY,
+            genRatio: ratio.id
+        } as any)
+    }
+
+    useEffect(() => {
+        if (!layer) return
+
+        // Legacy frames created with 1000x1000 should default to 16:9 (1920x1080)
+        if (layerWidth === 1000 && layerHeight === 1000) {
+            applyVideoRatio(ASPECT_RATIOS[0])
+            return
+        }
+
+        if (layer.genRatio) {
+            const ratio = ASPECT_RATIOS.find(r => r.id === layer.genRatio)
+            if (ratio) setSelectedRatio(ratio)
+            return
+        }
+
+        if (layerWidth && layerHeight) {
+            const currentRatio = layerWidth / layerHeight
+            const closest = ASPECT_RATIOS.reduce((best, ratio) => {
+                const r = ratio.width / ratio.height
+                const diff = Math.abs(r - currentRatio)
+                return diff < best.diff ? { ratio, diff } : best
+            }, { ratio: ASPECT_RATIOS[0], diff: Number.POSITIVE_INFINITY })
+            if (closest?.ratio) setSelectedRatio(closest.ratio)
+        }
+    }, [layerId, layerWidth, layerHeight, layer?.genRatio])
 
     // 生成视频
     const handleGenerate = async () => {
@@ -171,14 +216,23 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
     return (
         <>
             <div
-                ref={cardRef}
-                className="absolute z-50 bg-white/95 backdrop-blur-sm rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 flex flex-col transition-all duration-200"
+                className="absolute z-50 pointer-events-none"
                 style={{
-                    left: `${screenX + screenWidth / 2 - 270}px`,
-                    top: `${screenY + screenHeight + 16}px`,
-                    width: '540px'
+                    left: `${screenX}px`,
+                    top: `${screenY}px`,
+                    width: `${screenWidth}px`,
+                    height: `${screenHeight}px`
                 }}
             >
+                <div
+                    ref={cardRef}
+                    className="absolute pointer-events-auto bg-white/95 backdrop-blur-sm rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 flex flex-col transition-all duration-200"
+                    style={{
+                        left: 0,
+                        top: screenHeight + 16,
+                        width: `${screenWidth}px`
+                    }}
+                >
                 {/* 提示词输入区域 */}
                 <div className="px-5 pt-5 pb-3">
                     <textarea
@@ -343,6 +397,7 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
                     </div>
                 )}
             </div>
+            </div>
 
             {/* 模型选择器弹窗 - 在按钮正上方显示 */}
             {showModelPicker && (
@@ -470,7 +525,11 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
                                     return (
                                         <button
                                             key={ratio.id}
-                                            onClick={() => setSelectedRatio(ratio)}
+                                            onClick={() => {
+                                                setSelectedRatio(ratio)
+                                                applyVideoRatio(ratio)
+                                                setShowSizePopup(false)
+                                            }}
                                             className={`flex flex-col items-center justify-center gap-2 py-3 rounded-lg border-2 transition-all ${selectedRatio.id === ratio.id
                                                 ? 'border-blue-500 bg-blue-50'
                                                 : 'border-gray-200 hover:border-gray-300'

@@ -1793,8 +1793,8 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
         }
 
         if (tool === 'video-generator') {
-            const width = 1000;
-            const height = 1000;
+            const width = 1920;
+            const height = 1080;
             const newLayer = addLayer({
                 type: 'video_gen_frame', name: '视频生成框', x: canvasX - width / 2, y: canvasY - height / 2,
                 width, height, fill: 'rgba(59, 130, 246, 0.1)', stroke: '#3B82F6', strokeWidth: 2,
@@ -2713,16 +2713,17 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                         <>
                                             {/* Show ContextToolbar for single image layer (隐藏在 Mockup 模式) */}
                                             {!isQuickEditing && (
-                                                <ContextToolbar
-                                                    x={centerScreenX}
-                                                    y={screenY}
-                                                    layerName={layerName}
-                                                    layerWidth={layerWidth}
-                                                    layerHeight={layerHeight}
-                                                    screenWidth={screenWidth}
-                                                    screenHeight={screenHeight}
-                                                    screenX={screenX}
-                                                />
+                                            <ContextToolbar
+                                                x={centerScreenX}
+                                                y={screenY}
+                                                layerName={layerName}
+                                                layerWidth={layerWidth}
+                                                layerHeight={layerHeight}
+                                                screenWidth={screenWidth}
+                                                screenHeight={screenHeight}
+                                                screenX={screenX}
+                                                screenY={screenY}
+                                            />
                                             )}
                                             {/* Always show QuickEditTab for image layers */}
                                             <QuickEditTab

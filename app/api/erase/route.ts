@@ -22,36 +22,50 @@ export async function POST(request: NextRequest) {
         const router = (await import('@/lib/models/router')).modelRouter;
         let inpaintedUrl: string;
 
-        // 优先使用火山引擎 i2i_inpainting
+        // 优先使用火山引擎 async 接口
         const volcengineProvider = (router as any).providers.get('volcengine');
-        if (volcengineProvider && typeof volcengineProvider.inpaint === 'function') {
+        if (volcengineProvider) {
             try {
-                console.log('[API /erase] Using Volcengine i2i_inpainting for erasing');
-                inpaintedUrl = await volcengineProvider.inpaint(imageUrl, maskData, effectivePrompt);
+                if (prompt) {
+                    console.log('[API /erase] Using Volcengine inpaintEdit for prompt-based editing');
+                    inpaintedUrl = await volcengineProvider.inpaint(imageUrl, maskData, prompt);
+                } else {
+                    console.log('[API /erase] Using Volcengine erase for removal');
+                    inpaintedUrl = await volcengineProvider.erase(imageUrl, maskData);
+                }
                 return NextResponse.json({
                     success: true,
                     url: inpaintedUrl
                 });
             } catch (volcengineError: any) {
-                console.warn('[API /erase] Volcengine failed, falling back to Alibaba:', volcengineError.message);
+                console.warn('[API /erase] Volcengine failed, falling back to Alibaba/Gemini:', volcengineError.message);
             }
         }
 
         // 使用阿里云
         const alibabaProvider = (router as any).providers.get('alibaba');
-        if (alibabaProvider && typeof alibabaProvider.inpaint === 'function') {
+        if (alibabaProvider) {
             try {
-                console.log('[API /erase] Using Alibaba for inpainting');
-                inpaintedUrl = await alibabaProvider.inpaint(imageUrl, maskData, effectivePrompt);
+                if (!prompt) {
+                    console.log('[API /erase] Using Alibaba Erase Completion for removal');
+                    inpaintedUrl = await alibabaProvider.erase(imageUrl, maskData);
+                } else {
+                    console.log('[API /erase] Using Alibaba for inpainting');
+                    inpaintedUrl = await alibabaProvider.inpaint(imageUrl, maskData, effectivePrompt);
+                }
             } catch (alibabaError: any) {
                 console.warn('[API /erase] Alibaba failed, falling back to Gemini:', alibabaError.message);
                 // Fallback to Gemini-based inpainting
                 const geminiProvider = (router as any).providers.get('newcoin');
-                if (!geminiProvider) throw alibabaError;
-                inpaintedUrl = await geminiProvider.inpaint(imageUrl, maskData, effectivePrompt);
+                if (geminiProvider && typeof geminiProvider.inpaint === 'function') {
+                    console.log('[API /erase] Using Gemini for inpainting');
+                    inpaintedUrl = await geminiProvider.inpaint(imageUrl, maskData, effectivePrompt);
+                } else {
+                    throw alibabaError;
+                }
             }
         } else {
-            // Try Gemini provider
+            // Try Gemini provider as last resort
             const geminiProvider = (router as any).providers.get('newcoin');
             if (geminiProvider && typeof geminiProvider.inpaint === 'function') {
                 console.log('[API /erase] Using Gemini for inpainting');

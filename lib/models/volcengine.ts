@@ -1298,149 +1298,69 @@ export class VolcengineProvider implements ModelProvider {
         return result.data || result
     }
 
-    // Inpainting - 擦除功能（使用 i2i_inpainting）
-    async inpaint(imageUrl: string, maskData: string, prompt: string = 'clean background, remove text, high resolution, seamless texture'): Promise<string> {
-        console.log('[VolcengineProvider] Using i2i_inpainting for image inpainting')
+    // Generic CV Task Submission (Async)
+    private async submitCVTask(reqKey: string, params: any): Promise<string> {
+        console.log(`[VolcengineProvider] Submitting async CV task: ${reqKey}`)
 
-        // 优先使用签名鉴权
-        if (this.accessKeyId && this.secretAccessKey) {
-            return this.inpaintWithSignature(imageUrl, maskData, prompt)
+        const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
+        const path = '/'
+        const query = 'Action=CVSync2AsyncSubmitTask&Version=2022-08-31'
+
+        const requestBody = {
+            req_key: reqKey,
+            ...params
         }
 
-        // 降级到 Bearer Token
-        if (!this.visualApiKey) {
-            throw new Error('Volcengine Visual API Key or Access Key not configured')
+        const body = JSON.stringify(requestBody)
+        const timestamp = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '').slice(0, 15) + 'Z'
+
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'Host': 'visual.volcengineapi.com',
+            'X-Date': timestamp
         }
 
-        console.log('[VolcengineProvider] Calling i2i_inpainting API with Bearer Token (fallback)')
+        const authorization = this.buildAuthorizationHeader('POST', path, query, headers, body, timestamp)
+        headers['Authorization'] = authorization
 
-        try {
-            // 准备图片数据
-            let imageBase64: string
-            let maskBase64: string
+        const response = await fetch(`${baseUrl}?${query}`, {
+            method: 'POST',
+            headers: headers,
+            body: body
+        })
 
-            // 如果 imageUrl 是 base64，直接使用
-            if (imageUrl.startsWith('data:')) {
-                imageBase64 = imageUrl.split(',')[1]
-            } else {
-                // 如果是 URL，需要下载并转换为 base64
-                const imageResponse = await fetch(imageUrl)
-                const imageBuffer = await imageResponse.arrayBuffer()
-                imageBase64 = Buffer.from(imageBuffer).toString('base64')
-            }
-
-            // 处理 mask 数据
-            if (maskData.startsWith('data:')) {
-                maskBase64 = maskData.split(',')[1]
-            } else {
-                // 如果是 URL，下载并转换
-                const maskResponse = await fetch(maskData)
-                const maskBuffer = await maskResponse.arrayBuffer()
-                maskBase64 = Buffer.from(maskBuffer).toString('base64')
-            }
-
-            const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
-
-            const requestBody = {
-                req_key: 'i2i_inpainting',
-                binary_data_base64: [imageBase64, maskBase64],
-                prompt: prompt || 'background', // 关键修改：添加 prompt 参数
-                return_url: true,
-                steps: 30,
-                strength: 0.8,
-                seed: 0,
-                dilate_size: 15,
-                quality: 'M',
-                logo_info: {
-                    add_logo: false  // 不添加水印
-                }
-            }
-
-            const response = await fetch(`${baseUrl}?Action=CVProcess&Version=2022-08-31`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${this.visualApiKey}`
-                },
-                body: JSON.stringify(requestBody)
-            })
-
-            if (!response.ok) {
-                const errorText = await response.text()
-                let errorJson
-                try {
-                    errorJson = JSON.parse(errorText)
-                } catch (e) {
-                    errorJson = { message: errorText }
-                }
-                throw new Error(`Volcengine i2i_inpainting API error: ${JSON.stringify(errorJson)}`)
-            }
-
-            const result = await response.json()
-            console.log('[VolcengineProvider] i2i_inpainting response:', JSON.stringify(result, null, 2))
-
-            if (result.code !== 10000 && result.status !== 10000) {
-                if (result.code === 201304) {
-                    throw new Error('AI生成异常（鬼脸问题），请重试或使用其他图片')
-                }
-                throw new Error(`API returned error: ${result.message || 'Unknown error'}`)
-            }
-
-            const resultUrl = result.data?.image_urls?.[0]
-            if (resultUrl) {
-                console.log('[VolcengineProvider] Inpainting success:', resultUrl)
-                return resultUrl
-            }
-
-            const resultBase64 = result.data?.binary_data_base64?.[0]
-            if (resultBase64) {
-                return `data:image/jpeg;base64,${resultBase64}`
-            }
-
-            throw new Error('No image in inpainting response')
-        } catch (error: any) {
-            console.error('[VolcengineProvider] Inpainting error:', error)
-            throw new Error(`Volcengine inpainting failed: ${error.message}`)
+        if (!response.ok) {
+            const errorText = await response.text()
+            throw new Error(`Volcengine submit task error: ${errorText}`)
         }
+
+        const result = await response.json()
+        if (result.code !== 10000) {
+            throw new Error(`Volcengine submit task failed: ${result.message || 'Unknown error'}`)
+        }
+
+        return result.data.task_id
     }
-    // 使用签名鉴权的擦除功能
-    private async inpaintWithSignature(imageUrl: string, maskData: string, prompt: string = ''): Promise<string> {
-        console.log('[VolcengineProvider] Calling i2i_inpainting API with Signature Auth')
 
-        try {
-            // 准备图片数据
-            let imageBase64: string
-            let maskBase64: string
+    // Generic CV Task Polling
+    private async pollCVTaskResult(reqKey: string, taskId: string, maxAttempts = 30): Promise<string[]> {
+        console.log(`[VolcengineProvider] Polling async CV task: ${taskId}`)
+        const pollInterval = 2000 // 2s
 
-            if (imageUrl.startsWith('data:')) {
-                imageBase64 = imageUrl.split(',')[1]
-            } else {
-                const imageResponse = await fetch(imageUrl)
-                const imageBuffer = await imageResponse.arrayBuffer()
-                imageBase64 = Buffer.from(imageBuffer).toString('base64')
-            }
-
-            if (maskData.startsWith('data:')) {
-                maskBase64 = maskData.split(',')[1]
-            } else {
-                const maskResponse = await fetch(maskData)
-                const maskBuffer = await maskResponse.arrayBuffer()
-                maskBase64 = Buffer.from(maskBuffer).toString('base64')
-            }
+        for (let i = 0; i < maxAttempts; i++) {
+            await new Promise(resolve => setTimeout(resolve, pollInterval))
 
             const baseUrl = process.env.VOLCENGINE_VISUAL_API_URL || 'https://visual.volcengineapi.com'
             const path = '/'
-            const query = 'Action=CVProcess&Version=2022-08-31'
+            const query = 'Action=CVSync2AsyncGetResult&Version=2022-08-31'
 
             const requestBody = {
-                req_key: 'i2i_inpainting',
-                binary_data_base64: [imageBase64, maskBase64],
-                return_url: true,
-                steps: 30,
-                strength: 0.8,
-                seed: 0,
-                dilate_size: 15,
-                quality: 'M'
+                req_key: reqKey,
+                task_id: taskId,
+                req_json: JSON.stringify({
+                    return_url: true,
+                    logo_info: { add_logo: false }
+                })
             }
 
             const body = JSON.stringify(requestBody)
@@ -1455,51 +1375,85 @@ export class VolcengineProvider implements ModelProvider {
             const authorization = this.buildAuthorizationHeader('POST', path, query, headers, body, timestamp)
             headers['Authorization'] = authorization
 
-            console.log('[VolcengineProvider] Request headers:', headers)
-
             const response = await fetch(`${baseUrl}?${query}`, {
                 method: 'POST',
                 headers: headers,
                 body: body
             })
 
-            if (!response.ok) {
-                const errorText = await response.text()
-                let errorJson
-                try {
-                    errorJson = JSON.parse(errorText)
-                } catch (e) {
-                    errorJson = { message: errorText }
-                }
-                throw new Error(`Volcengine i2i_inpainting API error: ${JSON.stringify(errorJson)}`)
-            }
+            if (!response.ok) continue
 
             const result = await response.json()
-            console.log('[VolcengineProvider] i2i_inpainting response:', JSON.stringify(result, null, 2))
-
-            if (result.code !== 10000 && result.status !== 10000) {
-                if (result.code === 201304) {
-                    throw new Error('AI生成异常（鬼脸问题），请重试或使用其他图片')
-                }
-                throw new Error(`API returned error: ${result.message || 'Unknown error'}`)
+            if (result.code !== 10000) {
+                console.warn(`[VolcengineProvider] Poll result error: ${result.message}`)
+                continue
             }
 
-            const resultUrl = result.data?.image_urls?.[0]
-            if (resultUrl) {
-                console.log('[VolcengineProvider] Inpainting success:', resultUrl)
-                return resultUrl
-            }
+            const status = result.data.status
+            console.log(`[VolcengineProvider] Task ${taskId} status: ${status}`)
 
-            const resultBase64 = result.data?.binary_data_base64?.[0]
-            if (resultBase64) {
-                return `data:image/jpeg;base64,${resultBase64}`
-            }
+            if (status === 'done') {
+                const urls = result.data.image_urls || []
+                if (urls.length > 0) return urls
 
-            throw new Error('No image in inpainting response')
-        } catch (error: any) {
-            console.error('[VolcengineProvider] Inpainting with signature error:', error)
-            throw error
+                const base64s = result.data.binary_data_base64 || []
+                if (base64s.length > 0) return base64s.map((b: string) => `data:image/jpeg;base64,${b}`)
+
+                throw new Error('Task done but no images returned')
+            } else if (status === 'failed' || status === 'expired') {
+                throw new Error(`Task ${status}`)
+            }
         }
+
+        throw new Error('Task polling timed out')
+    }
+
+    // Inpainting - 涂抹编辑 (Async)
+    async inpaint(imageUrl: string, maskData: string, prompt: string): Promise<string> {
+        console.log('[VolcengineProvider] Using async i2i_inpainting_edit')
+
+        const imageBase64 = await this.resolveImageBase64(imageUrl)
+        const maskBase64 = await this.resolveImageBase64(maskData)
+
+        const taskId = await this.submitCVTask('i2i_inpainting_edit', {
+            binary_data_base64: [imageBase64, maskBase64],
+            custom_prompt: prompt,
+            scale: 5,
+            seed: -1,
+            steps: 25
+        })
+
+        const urls = await this.pollCVTaskResult('i2i_inpainting_edit', taskId)
+        return urls[0]
+    }
+
+    // Erase - 涂抹消除 (Async)
+    async erase(imageUrl: string, maskData: string): Promise<string> {
+        console.log('[VolcengineProvider] Using async i2i_inpainting for erasing')
+
+        const imageBase64 = await this.resolveImageBase64(imageUrl)
+        const maskBase64 = await this.resolveImageBase64(maskData)
+
+        const taskId = await this.submitCVTask('i2i_inpainting', {
+            binary_data_base64: [imageBase64, maskBase64],
+            seed: 0,
+            steps: 30,
+            strength: 0.8,
+            dilate_size: 15,
+            quality: 'M'
+        })
+
+        const urls = await this.pollCVTaskResult('i2i_inpainting', taskId)
+        return urls[0]
+    }
+
+    private async resolveImageBase64(url: string): Promise<string> {
+        if (url.startsWith('data:')) return url.split(',')[1]
+
+        const response = await fetch(url)
+        if (!response.ok) throw new Error(`Failed to fetch image: ${url}`)
+        const buffer = await response.arrayBuffer()
+        return Buffer.from(buffer).toString('base64')
     }
 
     // 图像编辑 - 用于 Mockup 等场景

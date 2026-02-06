@@ -216,6 +216,22 @@ export class AlibabaProvider implements ModelProvider {
         // If it's already an Aliyun OSS URL, it's fine
         if (url.includes('aliyuncs.com')) return url;
 
+        // If it's a data URL (base64)
+        if (url.startsWith('data:')) {
+            try {
+                const [header, base64Part] = url.split(',');
+                const mimeType = header.split(':')[1].split(';')[0];
+                const extension = mimeType.split('/')[1] || 'png';
+                const buffer = Buffer.from(base64Part, 'base64');
+                const filename = `uploads/base64_${Date.now()}_${Math.floor(Math.random() * 1000)}.${extension}`;
+                const ossUrl = await ossStorage.upload(filename, buffer, mimeType);
+                console.log(`[AlibabaProvider] Successfully uploaded base64 to OSS: ${ossUrl}`);
+                return ossUrl;
+            } catch (err) {
+                console.error('[AlibabaProvider] base64 OSS upload failed:', err);
+            }
+        }
+
         // If it's a local upload
         if (url.startsWith('/uploads/')) {
             try {
@@ -594,6 +610,12 @@ export class AlibabaProvider implements ModelProvider {
         }
 
         throw new Error('No task ID in erase completion response');
+    }
+
+    // High-level erase method for API consistency
+    async erase(imageUrl: string, maskData: string): Promise<string> {
+        console.log('[AlibabaProvider] erase called (using image-erase-completion)');
+        return this.imageEraseCompletion(imageUrl, maskData);
     }
 
     async imageEditWanx(options: {

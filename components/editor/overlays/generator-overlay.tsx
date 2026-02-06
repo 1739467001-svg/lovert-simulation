@@ -40,6 +40,7 @@ const ASPECT_RATIOS = [
     { id: '9:16', label: '9:16', width: 1080, height: 1920, icon: Smartphone },
     { id: '4:3', label: '4:3', width: 1024, height: 768, icon: Square },
     { id: '3:4', label: '3:4', width: 768, height: 1024, icon: Square },
+    { id: '21:9', label: '21:9', width: 21, height: 9, icon: Monitor },
 ]
 
 // 分辨率选项
@@ -48,6 +49,22 @@ const RESOLUTIONS = [
     { id: '2k', label: '2K High Res', badge: 'HD' },
     { id: '4k', label: '4K Ultra', badge: 'PRO' },
 ]
+
+const RESOLUTION_BASE: Record<string, number> = {
+    '1k': 1024,
+    '2k': 2048,
+    '4k': 4096,
+}
+
+const calcImageDimensions = (ratio: (typeof ASPECT_RATIOS)[number], resolutionId: string) => {
+    const base = RESOLUTION_BASE[resolutionId] || 1024
+    const area = base * base
+    const r = ratio.width / ratio.height
+    const roundTo = (value: number, step: number) => Math.round(value / step) * step
+    const width = roundTo(Math.sqrt(area * r), 16)
+    const height = roundTo(width / r, 16)
+    return { width, height }
+}
 
 // 生成数量
 const COUNTS = [
@@ -89,11 +106,16 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
 
     if (!layer) return null
 
+    const layerWidth = layer.width || 0
+    const layerHeight = layer.height || 0
+
     // Calculate position
+    const scaleX = layer.scaleX || 1
+    const scaleY = layer.scaleY || 1
     const screenX = layer.x * zoom + stagePos.x
     const screenY = layer.y * zoom + stagePos.y
-    const screenWidth = (layer.width || 0) * zoom
-    const screenHeight = (layer.height || 0) * zoom
+    const screenWidth = (layer.width || 0) * scaleX * zoom
+    const screenHeight = (layer.height || 0) * scaleY * zoom
 
     // Helper to calculate popup position
     const calculatePopupPosition = (buttonRect: DOMRect, popupWidth: number) => {
@@ -106,6 +128,47 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
         }
         return { top: buttonRect.top, left }
     }
+
+    const applyImageRatio = (ratio: (typeof ASPECT_RATIOS)[number], resolution = selectedResolution) => {
+        const dims = calcImageDimensions(ratio, resolution.id)
+        const currentWidth = layer.width || 0
+        const currentHeight = layer.height || 0
+        const nextX = layer.x + (currentWidth - dims.width) / 2
+        const nextY = layer.y + (currentHeight - dims.height) / 2
+        updateLayer(layerId, {
+            width: dims.width,
+            height: dims.height,
+            x: nextX,
+            y: nextY,
+            genRatio: ratio.id,
+            genResolution: resolution.id
+        } as any)
+    }
+
+    useEffect(() => {
+        if (!layer) return
+
+        if (layer.genResolution) {
+            const res = RESOLUTIONS.find(r => r.id === layer.genResolution)
+            if (res) setSelectedResolution(res)
+        }
+
+        if (layer.genRatio) {
+            const ratio = ASPECT_RATIOS.find(r => r.id === layer.genRatio)
+            if (ratio) setSelectedRatio(ratio)
+            return
+        }
+
+        if (layerWidth && layerHeight) {
+            const currentRatio = layerWidth / layerHeight
+            const closest = ASPECT_RATIOS.reduce((best, ratio) => {
+                const r = ratio.width / ratio.height
+                const diff = Math.abs(r - currentRatio)
+                return diff < best.diff ? { ratio, diff } : best
+            }, { ratio: ASPECT_RATIOS[0], diff: Number.POSITIVE_INFINITY })
+            if (closest?.ratio) setSelectedRatio(closest.ratio)
+        }
+    }, [layerId, layerWidth, layerHeight, layer?.genRatio, layer?.genResolution])
 
     const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0]
@@ -145,12 +208,7 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
 
         try {
             // Calculate dimensions based on resolution
-            let scale = 1
-            if (selectedResolution.id === '2k') scale = 1.5
-            if (selectedResolution.id === '4k') scale = 2
-
-            const width = Math.round((selectedRatio.width || 1024) * scale)
-            const height = Math.round((selectedRatio.height || 1024) * scale)
+            const { width, height } = calcImageDimensions(selectedRatio, selectedResolution.id)
 
             // Include reference image if selected
             const body: any = {
@@ -208,14 +266,23 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
     return (
         <>
             <div
-                ref={cardRef}
-                className="absolute z-50 bg-white/95 backdrop-blur-sm rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 flex flex-col transition-all duration-200"
+                className="absolute z-50 pointer-events-none"
                 style={{
-                    left: `${screenX + screenWidth / 2 - 270}px`,
-                    top: `${screenY + screenHeight + 16}px`,
-                    width: '540px'
+                    left: `${screenX}px`,
+                    top: `${screenY}px`,
+                    width: `${screenWidth}px`,
+                    height: `${screenHeight}px`
                 }}
             >
+                <div
+                    ref={cardRef}
+                    className="absolute pointer-events-auto bg-white/95 backdrop-blur-sm rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 flex flex-col transition-all duration-200"
+                    style={{
+                        left: 0,
+                        top: screenHeight + 16,
+                        width: `${screenWidth}px`
+                    }}
+                >
                 {/* Reference Image Preview */}
                 {referenceImage && (
                     <div className="px-5 pt-4 pb-0 flex items-start gap-3">
@@ -389,6 +456,7 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
                     </div>
                 )}
             </div>
+            </div>
 
             {/* --- Popups --- */}
 
@@ -522,6 +590,7 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
                                         key={ratio.id}
                                         onClick={() => {
                                             setSelectedRatio(ratio)
+                                            applyImageRatio(ratio, selectedResolution)
                                             setShowRatioPopup(false)
                                         }}
                                         className={`flex flex-col items-center justify-center gap-2 py-3 rounded-lg border-2 transition-all ${selectedRatio.id === ratio.id
@@ -558,6 +627,7 @@ export function GeneratorOverlay({ layerId }: GeneratorOverlayProps) {
                                 key={res.id}
                                 onClick={() => {
                                     setSelectedResolution(res)
+                                    applyImageRatio(selectedRatio, res)
                                     setShowResolutionPopup(false)
                                 }}
                                 className={`w-full px-4 py-2.5 text-left hover:bg-gray-50 flex items-center justify-between transition-colors ${selectedResolution.id === res.id ? 'bg-blue-50' : ''}`}
