@@ -124,10 +124,29 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
     }
 
     // 导出图层
-    const handleExport = async (format: 'png' | 'jpg' | 'svg') => {
+    const handleExport = async (format: 'png' | 'jpg' | 'svg' | 'mp4') => {
         if (!selectedLayer) return
 
         try {
+            // 如果是视频层且请求导出为 mp4 或默认格式
+            if (selectedLayer.type === 'video' && (format === 'mp4' || format as string === 'png')) {
+                const videoUrl = selectedLayer.src;
+                if (!videoUrl) return;
+
+                const link = document.createElement('a');
+                link.href = videoUrl;
+                link.download = `video-${selectedLayer.id}.mp4`;
+                // 确保跨域下载尝试（视浏览器支持情况）
+                link.target = '_blank';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+
+                console.log('已开始下载视频');
+                onClose();
+                return;
+            }
+
             // 创建临时 canvas
             const canvas = document.createElement('canvas')
             const ctx = canvas.getContext('2d')
@@ -311,9 +330,15 @@ export function ContextMenu({ x, y, onClose }: ContextMenuProps) {
                             marginRight: position.x + 224 + 128 > window.innerWidth ? '4px' : '0'
                         }}
                     >
-                        <MenuItem label="PNG" onClick={() => handleExport('png')} />
-                        <MenuItem label="JPG" onClick={() => handleExport('jpg')} />
-                        <MenuItem label="SVG" onClick={() => handleExport('svg')} disabled />
+                        {selectedLayer?.type === 'video' ? (
+                            <MenuItem label="MP4" onClick={() => handleExport('mp4')} />
+                        ) : (
+                            <>
+                                <MenuItem label="PNG" onClick={() => handleExport('png')} />
+                                <MenuItem label="JPG" onClick={() => handleExport('jpg')} />
+                                <MenuItem label="SVG" onClick={() => handleExport('svg')} disabled />
+                            </>
+                        )}
                     </div>
                 )}
             </div>

@@ -17,17 +17,13 @@ interface VideoGeneratorOverlayProps {
 
 // 视频模型列表
 const VIDEO_MODELS = [
-    { id: 'sora-2', name: 'Sora 2', badge: '会员专属' },
-    { id: 'sora-2-pro', name: 'Sora 2 Pro', badge: '会员专属' },
-    { id: 'veo-3.1', name: 'Veo 3.1', badge: '会员专属' },
-    { id: 'veo-3.1-fast', name: 'Veo 3.1 Fast', badge: '会员专属' },
-    { id: 'zaiwen-video-nano', name: 'Nano Banana Video', badge: '推荐' },
-    { id: 'zaiwen-video-seedream', name: 'Seedream Video 4.0', badge: '推荐' },
-    { id: 'zaiwen-video-flux', name: 'FLUX.2 Video Pro', badge: '推荐' },
-    { id: 'kling-o1', name: 'Kling O1', badge: '会员专属' },
-    { id: 'kling-2.6', name: 'Kling 2.6', badge: '会员专属' },
-    { id: 'seedance-pro-1.5', name: 'Seedance Pro 1.5', badge: '' },
-    { id: 'kling-2.5-turbo', name: 'Kling 2.5 Turbo', badge: '会员专属' },
+    { id: 'kling-video-o1', name: 'Kling O1', badge: '最强推荐' },
+    { id: 'kling-v2-6', name: 'Kling 2.6', badge: '高清' },
+    { id: 'kling-v2-5-turbo', name: 'Kling 2.5 Turbo', badge: '快速' },
+    { id: 'veo-3.1', name: 'Veo 3.1', badge: 'Google' },
+    { id: 'veo-3.1-fast', name: 'Veo 3.1 Fast', badge: 'Google' },
+    { id: 'sora-2-pro', name: 'Sora 2 Pro', badge: 'OpenAI' },
+    { id: 'volcengine-doubao-video', name: 'Doubao Seedance 2.0', badge: '最新版' },
 ]
 
 // 视频比例选项
@@ -200,6 +196,7 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
                 genModel: selectedModel.name,
                 width: selectedRatio.width,
                 height: selectedRatio.height,
+                videoDuration: selectedDuration.id,
             })
 
             console.log('视频生成成功:', data.videoUrl)
@@ -233,170 +230,170 @@ export function VideoGeneratorOverlay({ layerId }: VideoGeneratorOverlayProps) {
                         width: `${screenWidth}px`
                     }}
                 >
-                {/* 提示词输入区域 */}
-                <div className="px-5 pt-5 pb-3">
-                    <textarea
-                        value={prompt}
-                        onChange={(e) => setPrompt(e.target.value)}
-                        placeholder="今天我们要创作什么..."
-                        className="w-full bg-transparent text-gray-900 placeholder-gray-400 px-0 py-0 outline-none text-[15px] resize-none border-none leading-relaxed font-medium"
-                        disabled={isGenerating}
-                        rows={2}
-                        style={{
-                            minHeight: '56px',
-                            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter' && e.metaKey) {
-                                e.preventDefault()
-                                handleGenerate()
-                            }
-                        }}
-                    />
-
-                    {/* 首帧/尾帧按钮 - 根据 Tab 切换显示 */}
-                    {activeTab === 'frame' ? (
-                        <div className="relative h-[80px] mt-2 mb-2 ml-1 w-[160px] group cursor-pointer">
-                            {/* 尾帧 (Last Frame) - Stacked underneath -> Slides right */}
-                            <div className="absolute left-0 top-0 z-0 transition-all duration-300 ease-out 
-                                          group-hover:left-[80px] group-hover:top-0 group-hover:rotate-0 
-                                          left-4 top-1 rotate-[6deg]">
-                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
-                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">尾帧</span>
-                                </button>
-                            </div>
-                            {/* 首帧 (First Frame) - On top -> Stays left */}
-                            <div className="absolute left-0 top-0 z-10 transition-all duration-300 ease-out 
-                                          group-hover:rotate-0 
-                                          rotate-[-4deg]">
-                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
-                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">首帧</span>
-                                </button>
-                            </div>
-                        </div>
-                    ) : activeTab === 'motion' ? (
-                        <div className="flex items-center gap-3 mt-2 mb-2">
-                            <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
-                                <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">视频</span>
-                            </button>
-                            <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
-                                <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
-                                <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">图片</span>
-                            </button>
-                        </div>
-                    ) : null}
-                </div>
-
-                {/* 底部操作栏 */}
-                <div className="px-5 pb-5 flex items-center justify-between pt-2">
-                    {/* 左侧：功能按钮 */}
-                    <div className="flex items-center gap-1">
-                        <div className="flex items-center p-0.5 rounded-full">
-                            <button
-                                onClick={() => setActiveTab(activeTab === 'frame' ? null : 'frame')}
-                                className={`px-3 h-8 text-[13px] font-medium rounded-full transition-all border ${activeTab === 'frame'
-                                    ? 'bg-white border-gray-200 text-[#2F3640] shadow-sm'
-                                    : 'bg-transparent border-transparent text-[#2F3640] hover:bg-gray-50'
-                                    }`}
-                            >
-                                首尾帧
-                            </button>
-                            <button
-                                onClick={() => {
-                                    const newActiveTab = activeTab === 'motion' ? null : 'motion'
-                                    setActiveTab(newActiveTab)
-                                }}
-                                className={`px-3 h-8 text-[13px] font-medium rounded-full transition-all border ${activeTab === 'motion'
-                                    ? 'bg-white border-gray-200 text-[#2F3640] shadow-sm'
-                                    : 'bg-transparent border-transparent text-[#2F3640] hover:bg-gray-50'
-                                    }`}
-                            >
-                                动作控制
-                            </button>
-                        </div>
-
-                        {/* 模型选择器 */}
-                        <div className="relative ml-2">
-                            <button
-                                ref={modelButtonRef}
-                                onClick={() => {
-                                    if (modelButtonRef.current) {
-                                        const rect = modelButtonRef.current.getBoundingClientRect()
-                                        const pos = calculatePopupPosition(rect, 256)
-                                        setPopupPosition(pos)
-                                    }
-                                    setShowModelPicker(!showModelPicker)
-                                }}
-                                className="flex items-center gap-1.5 px-3 h-8 text-[13px] font-medium text-[#2F3640] bg-transparent hover:bg-gray-50 border border-transparent hover:border-gray-200 rounded-lg transition-all"
-                            >
-                                <span>{selectedModel.name}</span>
-                                <ChevronDown className="w-3 h-3 text-gray-400" />
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* 右侧：配置和生成按钮 */}
-                    <div className="flex items-center gap-3">
-                        <button
-                            ref={configButtonRef}
-                            onClick={() => {
-                                if (configButtonRef.current) {
-                                    const rect = configButtonRef.current.getBoundingClientRect()
-                                    const popupWidth = activeTab === 'motion' ? 256 : 288
-                                    const pos = calculatePopupPosition(rect, popupWidth)
-                                    setPopupPosition(pos)
-                                }
-                                if (activeTab === 'motion') {
-                                    setShowModePopup(!showModePopup)
-                                } else {
-                                    setShowSizePopup(!showSizePopup)
+                    {/* 提示词输入区域 */}
+                    <div className="px-5 pt-5 pb-3">
+                        <textarea
+                            value={prompt}
+                            onChange={(e) => setPrompt(e.target.value)}
+                            placeholder="今天我们要创作什么..."
+                            className="w-full bg-transparent text-gray-900 placeholder-gray-400 px-0 py-0 outline-none text-[15px] resize-none border-none leading-relaxed font-medium"
+                            disabled={isGenerating}
+                            rows={2}
+                            style={{
+                                minHeight: '56px',
+                                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' && e.metaKey) {
+                                    e.preventDefault()
+                                    handleGenerate()
                                 }
                             }}
-                            className="text-xs font-medium text-gray-500 hover:text-gray-800 transition-colors flex items-center gap-1"
-                        >
-                            {activeTab === 'motion'
-                                ? `${selectedOutputType.label} · ${selectedMode.label}`
-                                : `${selectedRatio.label} · ${selectedDuration.label}`
-                            }
-                            <ChevronDown className="w-3 h-3 opacity-50" />
-                        </button>
-                        <button
-                            onClick={handleGenerate}
-                            disabled={isGenerating || !prompt}
-                            className={`h-9 px-4 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold transition-all shadow-sm ${isGenerating || !prompt
-                                ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-blue-500/20'
-                                }`}
-                        >
-                            {isGenerating ? (
-                                <Loader2 className="w-4 h-4 text-white animate-spin" />
-                            ) : (
-                                <>
-                                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                                        <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" />
-                                    </svg>
-                                    <span>49</span>
-                                </>
-                            )}
-                        </button>
-                    </div>
-                </div>
+                        />
 
-                {/* 进度条 */}
-                {isGenerating && (
-                    <div className="px-6 pb-4">
-                        <div className="w-full h-1 bg-gray-100 rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-blue-500 transition-all duration-300 rounded-full"
-                                style={{ width: `${progress}%` }}
-                            />
+                        {/* 首帧/尾帧按钮 - 根据 Tab 切换显示 */}
+                        {activeTab === 'frame' ? (
+                            <div className="relative h-[80px] mt-2 mb-2 ml-1 w-[160px] group cursor-pointer">
+                                {/* 尾帧 (Last Frame) - Stacked underneath -> Slides right */}
+                                <div className="absolute left-0 top-0 z-0 transition-all duration-300 ease-out 
+                                          group-hover:left-[80px] group-hover:top-0 group-hover:rotate-0 
+                                          left-4 top-1 rotate-[6deg]">
+                                    <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                        <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                        <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">尾帧</span>
+                                    </button>
+                                </div>
+                                {/* 首帧 (First Frame) - On top -> Stays left */}
+                                <div className="absolute left-0 top-0 z-10 transition-all duration-300 ease-out 
+                                          group-hover:rotate-0 
+                                          rotate-[-4deg]">
+                                    <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                        <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                        <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">首帧</span>
+                                    </button>
+                                </div>
+                            </div>
+                        ) : activeTab === 'motion' ? (
+                            <div className="flex items-center gap-3 mt-2 mb-2">
+                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">视频</span>
+                                </button>
+                                <button className="flex flex-col items-center justify-center w-[72px] h-[72px] rounded-lg bg-white/95 border-[0.5px] border-[#C1C5CC] shadow-[0_4px_20px_rgba(0,0,0,0.07),0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#F0F0F0] hover:border-[#147DFF] transition-colors duration-200">
+                                    <Plus className="w-5 h-5 text-[#A8A8A8] hover:text-[#525252] mb-0.5 transition-colors" />
+                                    <span className="text-[10px] text-[#A8A8A8] hover:text-[#525252] font-medium transition-colors">图片</span>
+                                </button>
+                            </div>
+                        ) : null}
+                    </div>
+
+                    {/* 底部操作栏 */}
+                    <div className="px-5 pb-5 flex items-center justify-between pt-2">
+                        {/* 左侧：功能按钮 */}
+                        <div className="flex items-center gap-1">
+                            <div className="flex items-center p-0.5 rounded-full">
+                                <button
+                                    onClick={() => setActiveTab(activeTab === 'frame' ? null : 'frame')}
+                                    className={`px-3 h-8 text-[13px] font-medium rounded-full transition-all border ${activeTab === 'frame'
+                                        ? 'bg-white border-gray-200 text-[#2F3640] shadow-sm'
+                                        : 'bg-transparent border-transparent text-[#2F3640] hover:bg-gray-50'
+                                        }`}
+                                >
+                                    首尾帧
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        const newActiveTab = activeTab === 'motion' ? null : 'motion'
+                                        setActiveTab(newActiveTab)
+                                    }}
+                                    className={`px-3 h-8 text-[13px] font-medium rounded-full transition-all border ${activeTab === 'motion'
+                                        ? 'bg-white border-gray-200 text-[#2F3640] shadow-sm'
+                                        : 'bg-transparent border-transparent text-[#2F3640] hover:bg-gray-50'
+                                        }`}
+                                >
+                                    动作控制
+                                </button>
+                            </div>
+
+                            {/* 模型选择器 */}
+                            <div className="relative ml-2">
+                                <button
+                                    ref={modelButtonRef}
+                                    onClick={() => {
+                                        if (modelButtonRef.current) {
+                                            const rect = modelButtonRef.current.getBoundingClientRect()
+                                            const pos = calculatePopupPosition(rect, 256)
+                                            setPopupPosition(pos)
+                                        }
+                                        setShowModelPicker(!showModelPicker)
+                                    }}
+                                    className="flex items-center gap-1.5 px-3 h-8 text-[13px] font-medium text-[#2F3640] bg-transparent hover:bg-gray-50 border border-transparent hover:border-gray-200 rounded-lg transition-all"
+                                >
+                                    <span>{selectedModel.name}</span>
+                                    <ChevronDown className="w-3 h-3 text-gray-400" />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* 右侧：配置和生成按钮 */}
+                        <div className="flex items-center gap-3">
+                            <button
+                                ref={configButtonRef}
+                                onClick={() => {
+                                    if (configButtonRef.current) {
+                                        const rect = configButtonRef.current.getBoundingClientRect()
+                                        const popupWidth = activeTab === 'motion' ? 256 : 288
+                                        const pos = calculatePopupPosition(rect, popupWidth)
+                                        setPopupPosition(pos)
+                                    }
+                                    if (activeTab === 'motion') {
+                                        setShowModePopup(!showModePopup)
+                                    } else {
+                                        setShowSizePopup(!showSizePopup)
+                                    }
+                                }}
+                                className="text-xs font-medium text-gray-500 hover:text-gray-800 transition-colors flex items-center gap-1"
+                            >
+                                {activeTab === 'motion'
+                                    ? `${selectedOutputType.label} · ${selectedMode.label}`
+                                    : `${selectedRatio.label} · ${selectedDuration.label}`
+                                }
+                                <ChevronDown className="w-3 h-3 opacity-50" />
+                            </button>
+                            <button
+                                onClick={handleGenerate}
+                                disabled={isGenerating || !prompt}
+                                className={`h-9 px-4 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold transition-all shadow-sm ${isGenerating || !prompt
+                                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                                    : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-blue-500/20'
+                                    }`}
+                            >
+                                {isGenerating ? (
+                                    <Loader2 className="w-4 h-4 text-white animate-spin" />
+                                ) : (
+                                    <>
+                                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                            <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" />
+                                        </svg>
+                                        <span>49</span>
+                                    </>
+                                )}
+                            </button>
                         </div>
                     </div>
-                )}
-            </div>
+
+                    {/* 进度条 */}
+                    {isGenerating && (
+                        <div className="px-6 pb-4">
+                            <div className="w-full h-1 bg-gray-100 rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-blue-500 transition-all duration-300 rounded-full"
+                                    style={{ width: `${progress}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
+                </div>
             </div>
 
             {/* 模型选择器弹窗 - 在按钮正上方显示 */}

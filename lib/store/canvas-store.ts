@@ -87,6 +87,8 @@ export interface CanvasLayer {
     ocrStyle?: string
     lineHeight?: number
     name?: string
+    genRatio?: string
+    videoDuration?: string
 
     // Mockup State
     mockupOriginalSrc?: string // The original clean base image before any fusion

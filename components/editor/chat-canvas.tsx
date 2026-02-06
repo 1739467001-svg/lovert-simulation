@@ -2031,6 +2031,23 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                 const selectedNodes = selectedIds.map(id => stage.findOne('#' + id)).filter(Boolean)
 
                 if (selectedNodes.length === 1) {
+                    const layerId = selectedIds[0]
+                    const layer = layers.find(l => l.id === layerId)
+
+                    // SPECIAL CASE: If it's a video layer, download the video file directly
+                    if (layer?.type === 'video' && layer.src) {
+                        const link = document.createElement('a')
+                        link.href = layer.src
+                        link.download = `video-${layer.id}.mp4`
+                        link.target = '_blank'
+                        document.body.appendChild(link)
+                        link.click()
+                        document.body.removeChild(link)
+                        console.log("[Canvas] Video download triggered successfully")
+                        resetDownload()
+                        return
+                    }
+
                     const node = selectedNodes[0]
                     dataURL = node.toDataURL({ pixelRatio: 2 })
                 } else if (selectedNodes.length > 1) {
@@ -2713,17 +2730,17 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                                         <>
                                             {/* Show ContextToolbar for single image layer (隐藏在 Mockup 模式) */}
                                             {!isQuickEditing && (
-                                            <ContextToolbar
-                                                x={centerScreenX}
-                                                y={screenY}
-                                                layerName={layerName}
-                                                layerWidth={layerWidth}
-                                                layerHeight={layerHeight}
-                                                screenWidth={screenWidth}
-                                                screenHeight={screenHeight}
-                                                screenX={screenX}
-                                                screenY={screenY}
-                                            />
+                                                <ContextToolbar
+                                                    x={centerScreenX}
+                                                    y={screenY}
+                                                    layerName={layerName}
+                                                    layerWidth={layerWidth}
+                                                    layerHeight={layerHeight}
+                                                    screenWidth={screenWidth}
+                                                    screenHeight={screenHeight}
+                                                    screenX={screenX}
+                                                    screenY={screenY}
+                                                />
                                             )}
                                             {/* Always show QuickEditTab for image layers */}
                                             <QuickEditTab
@@ -2838,7 +2855,10 @@ export function ChatCanvas({ imageUrl }: { imageUrl: string | null }) {
                     >
                         {/* Duration Pill */}
                         <div className="absolute bottom-2.5 left-2.5 bg-black/40 backdrop-blur-sm px-2 py-1 rounded-[6px] text-[11px] text-white font-medium leading-none flex items-center justify-center">
-                            00:05
+                            {(() => {
+                                const duration = (layer as any).videoDuration || '5';
+                                return `00:${duration.padStart(2, '0')}`;
+                            })()}
                         </div>
 
                         {/* Fullscreen Button */}

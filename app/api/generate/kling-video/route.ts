@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     try {
         const {
             prompt,
-            model,
+            model: rawModel,
             negativePrompt,
             referenceImages,
             referenceVideos,
@@ -27,6 +27,12 @@ export async function POST(request: NextRequest) {
             asmrMode = false  // ASMR模式
         } = await request.json()
 
+        // 模型 ID 归一化（应对前端不同版本的模型标识符）
+        let model = rawModel
+        if (model === 'kling-o1') model = 'kling-video-o1'
+        if (model === 'kling-2.6') model = 'kling-v2-6'
+        if (model === 'kling-2.5-turbo') model = 'kling-v2-5-turbo'
+
         if (!prompt) {
             return NextResponse.json({ error: 'Prompt is required' }, { status: 400 })
         }
@@ -43,8 +49,9 @@ export async function POST(request: NextRequest) {
 
         // 判断使用哪种视频生成 API
         const isOmniVideo = model === 'kling-video-o1'
-        const isText2Video = (model?.startsWith('kling-v') && model !== 'kling-video-o1') || model === 'volcengine-doubao-video'
-        const isZaiwenVideo = model?.startsWith('zaiwen-video')
+        const isText2Video = (model?.startsWith('kling-v') && model !== 'kling-video-o1')
+        const isZaiwenVideo = model === 'veo-3.1' || model === 'sora-2-pro' || model === 'veo-3.1-fast'
+        const isVolcengineVideo = model === 'volcengine-doubao-video'
 
         // 多图参考生视频：3-4张图片时自动使用 Multi-Image2Video API（仅 kling-v1-6 支持）
         const hasMultipleImages = referenceImages && referenceImages.length >= 3 && referenceImages.length <= 4
@@ -479,16 +486,21 @@ export async function POST(request: NextRequest) {
                 success: true
             })
 
-        } else if (isZaiwenVideo) {
-            // 使用 Zaiwen Video API
-            console.log(`[Zaiwen Video] Generating video with model: ${model}`)
+        } else if (isZaiwenVideo || isVolcengineVideo) {
+            // 使用 Zaiwen 或 Volcengine Video API
+            console.log(`[Video API] Generating video with model: ${model}`)
 
             const { modelRouter } = await import('@/lib/models/router')
             const { ModelType } = await import('@/lib/models/types')
 
-            const modelType = model === 'veo-3.1' ? ModelType.VEO_3_1 :
-                model === 'sora-2-pro' ? ModelType.SORA_2 :
-                    ModelType.VEO_3_FAST
+            let modelType: any
+            if (isVolcengineVideo) {
+                modelType = ModelType.VOLCENGINE_DOUBAO_VIDEO
+            } else {
+                modelType = model === 'veo-3.1' ? ModelType.VEO_3_1 :
+                    model === 'sora-2-pro' ? ModelType.SORA_2 :
+                        ModelType.VEO_3_FAST
+            }
 
             const result = await modelRouter.generate(prompt, modelType, {
                 aspectRatio,
